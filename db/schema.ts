@@ -1,0 +1,387 @@
+// db/schema.ts
+//
+// The Media Library data model. The reasoning behind it is in
+// docs/plan.md; the short version:
+//
+//   - A title exists once, shared by everyone.
+//   - Things you own (copies, subscriptions, Plex) belong to the household.
+//   - Status, rating and progress belong to the person.
+//   - Owning something is separate from planning to watch or play it.
+
+import { sql } from "drizzle-orm";
+import {
+    boolean,
+    date,
+    index,
+    integer,
+    jsonb,
+    numeric,
+    pgEnum,
+    pgTable,
+    primaryKey,
+    text,
+    timestamp,
+    uniqueIndex,
+    uuid,
+} from "drizzle-orm/pg-core";
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull().defaultNow();
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+export const titleKind = pgEnum("title_kind", ["movie", "tv", "video_game", "board_game"]);
+export const titleSource = pgEnum("title_source", ["tmdb", "igdb", "bgg"]);
+export const userRole = pgEnum("user_role", ["admin", "member"]);
+export const friendshipStatus = pgEnum("friendship_status", ["pending", "accepted"]);
+
+/** No status at all means "in my library, no plans". */
+export const entryStatus = pgEnum("entry_status", ["queued", "in_progress", "paused", "finished", "dropped"]);
+export const ratingVisibility = pgEnum("rating_visibility", ["private", "friends"]);
+
+export const copyMedium = pgEnum("copy_medium", ["physical", "digital"]);
+export const copyFormat = pgEnum("copy_format", [
+    "bluray_4k",
+    "bluray",
+    "dvd",
+    "game_disc",
+    "game_cartridge",
+    "board_game",
+    "steam",
+    "xbox",
+    "playstation",
+    "switch",
+    "epic",
+    "gog",
+    "digital_other",
+]);
+export const copyCondition = pgEnum("copy_condition", ["new", "mint", "excellent", "good", "fair", "poor"]);
+
+/**
+ * Where a provider row comes from. Game subscriptions sit beside the streaming
+ * services, one provider per tier: "Game Pass (Console)", "PC Game Pass",
+ * "PS Plus Extra", "PS Plus Premium".
+ */
+export const providerSource = pgEnum("provider_source", ["tmdb", "xbox", "playstation"]);
+/**
+ * `stream` is a video subscription; `included` is a game that comes with a game
+ * subscription (Game Pass, PS Plus).
+ */
+export const availabilityType = pgEnum("availability_type", ["stream", "free", "ads", "rent", "buy", "included"]);
+export const availabilityChange = pgEnum("availability_change", ["added", "removed"]);
+export const requestStatus = pgEnum("request_status", ["open", "fulfilled", "declined"]);
+export const suggestionFeedback = pgEnum("suggestion_feedback", [
+    "none",
+    "added",
+    "seen_it",
+    "not_interested",
+    "more_like_this",
+]);
+
+// ---------------------------------------------------------------------------
+// People
+// ---------------------------------------------------------------------------
+
+export const households = pgTable("households", {
+    id: id(),
+    name: text("name").notNull(),
+    /** ISO 3166-1 alpha-2, used for streaming availability. */
+    region: text("region").notNull().default("US"),
+    hasPlex: boolean("has_plex").notNull().default(false),
+    createdAt: createdAt(),
+});
+
+export const users = pgTable(
+    "users",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id),
+        /** Google's stable account id. Empty until the person first signs in here. */
+        googleId: text("google_id"),
+        /** Stored lower-case. Migrated accounts are matched on this at first sign-in. */
+        email: text("email").notNull(),
+        name: text("name").notNull(),
+        avatarUrl: text("avatar_url"),
+        role: userRole("role").notNull().default("member"),
+        canRequestPlex: boolean("can_request_plex").notNull().default(false),
+        steamId: text("steam_id"),
+        /** The id this account had in the old Appwrite-based Watchlist, if any. */
+        legacyId: text("legacy_id"),
+        createdAt: createdAt(),
+        lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    },
+    (t) => [
+        uniqueIndex("users_email_unique").on(t.email),
+        uniqueIndex("users_google_id_unique").on(t.googleId),
+        index("users_household_idx").on(t.householdId),
+    ],
+);
+
+export const friendships = pgTable(
+    "friendships",
+    {
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        friendId: uuid("friend_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        status: friendshipStatus("status").notNull().default("pending"),
+        createdAt: createdAt(),
+    },
+    (t) => [primaryKey({ columns: [t.userId, t.friendId] })],
+);
+
+// ---------------------------------------------------------------------------
+// Titles
+// ---------------------------------------------------------------------------
+
+/** What only one kind of title has. */
+export type TitleDetails = {
+    // tv
+    seasons?: number;
+    episodes?: number;
+    showStatus?: string;
+    // video games
+    platforms?: string[];
+    // board games
+    minPlayers?: number;
+    maxPlayers?: number;
+    complexity?: number;
+};
+
+export const titles = pgTable(
+    "titles",
+    {
+        id: id(),
+        kind: titleKind("kind").notNull(),
+        source: titleSource("source").notNull(),
+        /** The id at the source. Text because sources disagree on the type. */
+        sourceId: text("source_id").notNull(),
+        name: text("name").notNull(),
+        year: integer("year"),
+        releaseDate: date("release_date"),
+        overview: text("overview"),
+        posterUrl: text("poster_url"),
+        backdropUrl: text("backdrop_url"),
+        /** Genre names, so the three sources can share one field. */
+        genres: text("genres").array().notNull().default(sql`'{}'::text[]`),
+        /** Film length, episode length, or typical play time. */
+        runtimeMinutes: integer("runtime_minutes"),
+        details: jsonb("details").$type<TitleDetails>().notNull().default({}),
+        /** When the source was last read. Empty for rows that only hold migrated data. */
+        refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
+        createdAt: createdAt(),
+    },
+    (t) => [
+        // TMDB reuses numbers between movies and shows, so kind is part of the key.
+        uniqueIndex("titles_source_unique").on(t.source, t.kind, t.sourceId),
+        index("titles_name_idx").on(t.name),
+    ],
+);
+
+// ---------------------------------------------------------------------------
+// What each person thinks
+// ---------------------------------------------------------------------------
+
+export const entries = pgTable(
+    "entries",
+    {
+        id: id(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id),
+        status: entryStatus("status"),
+        /** 1 to 10. */
+        rating: integer("rating"),
+        ratingVisibility: ratingVisibility("rating_visibility").notNull().default("private"),
+        review: text("review"),
+        notes: text("notes"),
+        tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+        isFavorite: boolean("is_favorite").notNull().default(false),
+        /** Progress through a show. */
+        season: integer("season"),
+        episode: integer("episode"),
+        startedAt: timestamp("started_at", { withTimezone: true }),
+        finishedAt: timestamp("finished_at", { withTimezone: true }),
+        timesFinished: integer("times_finished").notNull().default(0),
+        addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: updatedAt(),
+    },
+    (t) => [
+        uniqueIndex("entries_user_title_unique").on(t.userId, t.titleId),
+        index("entries_user_status_idx").on(t.userId, t.status),
+        index("entries_title_idx").on(t.titleId),
+    ],
+);
+
+// ---------------------------------------------------------------------------
+// What the household owns
+// ---------------------------------------------------------------------------
+
+export const copies = pgTable(
+    "copies",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        /** Empty until an unmatched scan is identified. */
+        titleId: uuid("title_id").references(() => titles.id),
+        medium: copyMedium("medium").notNull(),
+        format: copyFormat("format").notNull(),
+        /** Shown for a copy that has no title yet, or whose packaging names it differently. */
+        label: text("label"),
+        edition: text("edition"),
+        regionCode: text("region_code"),
+        condition: copyCondition("condition"),
+        discCount: integer("disc_count"),
+        barcode: text("barcode"),
+        /** The copy for the box this one came in, so one purchase can hold several films. */
+        boxSetId: uuid("box_set_id"),
+        purchaseDate: date("purchase_date"),
+        purchasePrice: numeric("purchase_price", { precision: 8, scale: 2 }),
+        purchaseLocation: text("purchase_location"),
+        notes: text("notes"),
+        addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+        addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+        index("copies_household_idx").on(t.householdId),
+        index("copies_title_idx").on(t.titleId),
+        index("copies_barcode_idx").on(t.barcode),
+    ],
+);
+
+/** A barcode is looked up once; after someone confirms the match, later scans are instant. */
+export const barcodes = pgTable("barcodes", {
+    code: text("code").primaryKey(),
+    /** What the lookup service returned, before cleaning. */
+    rawTitle: text("raw_title"),
+    format: copyFormat("format"),
+    confirmedByCount: integer("confirmed_by_count").notNull().default(0),
+    lookedUpAt: timestamp("looked_up_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** More than one row per barcode for a box set. */
+export const barcodeTitles = pgTable(
+    "barcode_titles",
+    {
+        code: text("code").notNull().references(() => barcodes.code, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id, { onDelete: "cascade" }),
+    },
+    (t) => [primaryKey({ columns: [t.code, t.titleId] })],
+);
+
+export type PlayParticipant = { userId?: string; guestName?: string; won?: boolean };
+
+export const plays = pgTable(
+    "plays",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id),
+        playedAt: timestamp("played_at", { withTimezone: true }).notNull().defaultNow(),
+        durationMinutes: integer("duration_minutes"),
+        players: jsonb("players").$type<PlayParticipant[]>().notNull().default([]),
+        notes: text("notes"),
+        loggedBy: uuid("logged_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [index("plays_household_title_idx").on(t.householdId, t.titleId)],
+);
+
+// ---------------------------------------------------------------------------
+// Where things are available
+// ---------------------------------------------------------------------------
+
+export const providers = pgTable(
+    "providers",
+    {
+        id: id(),
+        source: providerSource("source").notNull(),
+        sourceId: text("source_id").notNull(),
+        name: text("name").notNull(),
+        logoUrl: text("logo_url"),
+    },
+    (t) => [uniqueIndex("providers_source_unique").on(t.source, t.sourceId)],
+);
+
+/** The streaming and game subscriptions a household pays for. */
+export const householdServices = pgTable(
+    "household_services",
+    {
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        providerId: uuid("provider_id").notNull().references(() => providers.id, { onDelete: "cascade" }),
+        addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [primaryKey({ columns: [t.householdId, t.providerId] })],
+);
+
+export const availability = pgTable(
+    "availability",
+    {
+        titleId: uuid("title_id").notNull().references(() => titles.id, { onDelete: "cascade" }),
+        region: text("region").notNull(),
+        providerId: uuid("provider_id").notNull().references(() => providers.id, { onDelete: "cascade" }),
+        type: availabilityType("type").notNull(),
+        checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+        primaryKey({ columns: [t.titleId, t.region, t.providerId, t.type] }),
+        index("availability_provider_idx").on(t.providerId, t.region),
+    ],
+);
+
+/** Written whenever a refresh finds a difference. Alerts read from here. */
+export const availabilityEvents = pgTable(
+    "availability_events",
+    {
+        id: id(),
+        titleId: uuid("title_id").notNull().references(() => titles.id, { onDelete: "cascade" }),
+        region: text("region").notNull(),
+        providerId: uuid("provider_id").notNull().references(() => providers.id, { onDelete: "cascade" }),
+        type: availabilityType("type").notNull(),
+        change: availabilityChange("change").notNull(),
+        at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("availability_events_at_idx").on(t.at)],
+);
+
+export const plexItems = pgTable(
+    "plex_items",
+    {
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id, { onDelete: "cascade" }),
+        addedAt: timestamp("added_at", { withTimezone: true }),
+    },
+    (t) => [primaryKey({ columns: [t.householdId, t.titleId] })],
+);
+
+/** A request that a title be added to Plex. */
+export const requests = pgTable(
+    "requests",
+    {
+        id: id(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id),
+        status: requestStatus("status").notNull().default("open"),
+        createdAt: createdAt(),
+        resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    },
+    (t) => [index("requests_status_idx").on(t.status)],
+);
+
+// ---------------------------------------------------------------------------
+// Suggestions
+// ---------------------------------------------------------------------------
+
+export const suggestions = pgTable(
+    "suggestions",
+    {
+        id: id(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id),
+        prompt: text("prompt"),
+        reason: text("reason"),
+        feedback: suggestionFeedback("feedback").notNull().default("none"),
+        createdAt: createdAt(),
+        feedbackAt: timestamp("feedback_at", { withTimezone: true }),
+    },
+    (t) => [index("suggestions_user_idx").on(t.userId, t.createdAt)],
+);

@@ -7,7 +7,8 @@
 //   npm run migrate:dry-run
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { transform, verify, type MigrationConfig } from "../migration/transform";
+import { configFromEnv } from "../migration/config";
+import { transform, verify } from "../migration/transform";
 
 const dir = join(process.cwd(), "data", "export");
 const read = (name: string) => {
@@ -16,22 +17,7 @@ const read = (name: string) => {
     return JSON.parse(readFileSync(file, "utf8"));
 };
 
-/** HOUSEHOLDS=Name=email,email;Name=email,email */
-function parseHouseholds(raw: string | undefined): MigrationConfig["households"] {
-    return (raw ?? "")
-        .split(";")
-        .map((part) => part.trim())
-        .filter(Boolean)
-        .map((part) => {
-            const [name, emails = ""] = part.split("=");
-            return { name: name.trim(), emails: emails.split(",").map((e) => e.trim()).filter(Boolean) };
-        });
-}
-
-const config: MigrationConfig = {
-    households: parseHouseholds(process.env.HOUSEHOLDS),
-    adminEmails: (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim()).filter(Boolean),
-};
+const config = configFromEnv();
 
 const result = transform(
     { users: read("users"), watchlist: read("watchlist"), ratings: read("ratings") },

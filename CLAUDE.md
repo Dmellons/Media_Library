@@ -44,7 +44,8 @@ own notes: this Next version differs from older ones, so check
   PostgreSQL 18 on localhost, database `media_library`. No Docker. No sudo for
   Claude: anything needing it is written as a file or command for David to run.
 - Dev server: `npm run dev` (port 3010). Port 3000 is the live Watchlist; leave it alone.
-- Production will be `deploy/media-library.service` on port 3010 behind
+- Production will be `deploy/media-library.service` on port 3010, behind nginx
+  (`deploy/media.davidmellons.com.nginx`, port 4323), behind
   media.davidmellons.com (Cloudflare in front). Not installed yet.
 - `cacheComponents` is on in `next.config.ts`: do not use
   `export const dynamic`, and wrap anything that reads cookies in `<Suspense>`.

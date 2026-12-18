@@ -1,0 +1,76 @@
+# media.davidmellons.com — Media Library (Next.js on 127.0.0.1:3010)
+#
+# Plain-HTTP origin on a DEDICATED port (4323), sitting BEHIND the reverse proxy
+# on another host that terminates TLS and forwards here, the same arrangement as
+# davidmellons.com on 4322. Point that proxy's media.davidmellons.com route at
+# http://192.168.0.11:4323.
+#
+# Do NOT add an http->https redirect here — the upstream proxy already does that.
+#
+# Install:
+#   sudo cp deploy/media.davidmellons.com.nginx /etc/nginx/sites-available/media.davidmellons.com
+#   sudo ln -s /etc/nginx/sites-available/media.davidmellons.com /etc/nginx/sites-enabled/
+#   sudo nginx -t && sudo systemctl reload nginx
+
+upstream media_library {
+    server 127.0.0.1:3010;
+    keepalive 16;
+}
+
+server {
+    listen 4323;
+    listen [::]:4323;
+    server_name media.davidmellons.com;
+
+    # Barcode photos and imports are small; nothing legitimate is bigger than this.
+    client_max_body_size 10m;
+
+    # Never let this app be framed or its responses sniffed, even if the app
+    # itself forgets to say so.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "DENY" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    location / {
+        proxy_pass http://media_library;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        # The upstream proxy has already appended the visitor's address; keep the chain.
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        # Visitors always arrive over HTTPS at the edge, so the app must see https
+        # (secure cookies and the Google sign-in return address depend on it).
+        proxy_set_header X-Forwarded-Proto https;
+
+        # Keep-alive to the app, and let streamed pages through as they render.
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_read_timeout 120s;
+    }
+
+    # Build output is fingerprinted, so it never changes under the same name.
+    location /_next/static/ {
+        proxy_pass http://media_library;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Connection "";
+        expires 1y;
+        add_header Cache-Control "public, immutable";
+        access_log off;
+    }
+
+    # If the app is restarting, say so plainly instead of a bare 502.
+    error_page 502 503 504 = @starting;
+    location @starting {
+        default_type text/plain;
+        add_header Retry-After 10 always;
+        return 503 "Media Library is restarting. Try again in a few seconds.\n";
+    }
+
+    gzip on;
+    gzip_comp_level 6;
+    gzip_min_length 256;
+    gzip_types text/plain text/css application/javascript application/json
+               image/svg+xml application/xml font/woff2;
+}

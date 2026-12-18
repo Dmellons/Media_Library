@@ -1,0 +1,20 @@
+# Install with:
+#   sudo cp deploy/media-library.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now media-library
+# Build first: npm run build
+[Unit]
+Description=Media Library
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=david
+WorkingDirectory=/home/david/media-library
+Environment=NODE_ENV=production
+Environment=PORT=3010
+ExecStart=/home/david/.nvm/versions/node/v22.23.0/bin/npm run start
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

@@ -1,69 +1,91 @@
-import Image from "next/image";
+import { Suspense } from "react";
+import { eq, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { getCurrentUser } from "@/lib/auth";
 
-export default function Home() {
+const ERRORS: Record<string, string> = {
+  cancelled: "Sign-in was cancelled.",
+  expired: "That sign-in attempt expired. Please try again.",
+  google: "Google could not complete the sign-in. Please try again.",
+  unverified: "Your Google account's email address is not verified.",
+  signups_closed: "This library is invite-only, and that Google account has not been invited.",
+};
+
+const STATUS_LABELS: [string, string][] = [
+  ["queued", "Queued"],
+  ["in_progress", "In progress"],
+  ["finished", "Finished"],
+  ["none", "In library"],
+];
+
+// Who is signed in is only known per request, so the page streams in behind a
+// placeholder rather than being prerendered.
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+    <Suspense fallback={<main className="flex flex-1 items-center justify-center text-muted">Loading…</main>}>
+      <HomeContent searchParams={searchParams} />
+    </Suspense>
+  );
+}
+
+async function HomeContent({ searchParams }: Pick<PageProps<"/">, "searchParams">) {
+  const user = await getCurrentUser();
+  const error = (await searchParams).error;
+  const message = typeof error === "string" ? ERRORS[error] : undefined;
+
+  if (!user) {
+    return (
+      <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-16 text-center">
+        <h1 className="font-display text-4xl font-bold">Media Library</h1>
+        <p className="max-w-sm text-muted">
+          Everything you watch and play, where it&apos;s available, and what to pick next.
+        </p>
+        {message && (
+          <p role="alert" className="max-w-sm rounded-lg border border-line-strong bg-surface px-4 py-3 text-sm">
+            {message}
           </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
+        )}
+        <a
+          href="/api/auth/google"
+          className="inline-flex min-h-12 items-center rounded-lg bg-accent px-6 font-semibold text-on-accent"
+        >
+          Sign in with Google
+        </a>
       </main>
-    </div>
+    );
+  }
+
+  const rows = await db
+    .select({ status: sql<string>`coalesce(${schema.entries.status}::text, 'none')`, count: sql<number>`count(*)::int` })
+    .from(schema.entries)
+    .where(eq(schema.entries.userId, user.id))
+    .groupBy(schema.entries.status);
+  const counts = new Map(rows.map((r) => [r.status, r.count]));
+
+  return (
+    <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-8 px-4 py-8">
+      <header className="flex items-center justify-between gap-4">
+        <div>
+          <h1 className="font-display text-3xl font-bold">Media Library</h1>
+          <p className="text-muted">Signed in as {user.name}</p>
+        </div>
+        <form action="/api/auth/signout" method="post">
+          <button className="min-h-11 rounded-lg border border-line-strong px-4 text-sm">Sign out</button>
+        </form>
+      </header>
+
+      <section aria-label="Your library" className="grid grid-cols-2 gap-3">
+        {STATUS_LABELS.map(([key, label]) => (
+          <div key={key} className="rounded-xl bg-surface p-4">
+            <div className="font-display text-3xl font-bold">{counts.get(key) ?? 0}</div>
+            <div className="text-sm text-muted">{label}</div>
+          </div>
+        ))}
+      </section>
+
+      <p className="text-sm text-muted">
+        Your library came across from Watchlist. The Tonight, Library, Shelf and Discover screens are being built.
+      </p>
+    </main>
   );
 }

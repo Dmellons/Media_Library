@@ -120,6 +120,21 @@ export const users = pgTable(
     ],
 );
 
+/**
+ * A signed-in browser. The cookie holds a random token; only its SHA-256 hash is
+ * stored, so a copy of this table cannot be used to sign in.
+ */
+export const sessions = pgTable(
+    "sessions",
+    {
+        tokenHash: text("token_hash").primaryKey(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+        createdAt: createdAt(),
+    },
+    (t) => [index("sessions_user_idx").on(t.userId)],
+);
+
 export const friendships = pgTable(
     "friendships",
     {

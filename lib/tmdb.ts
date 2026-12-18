@@ -1,0 +1,136 @@
+// lib/tmdb.ts — The Movie Database: search, details and where-to-watch.
+import "server-only";
+
+const BASE = "https://api.themoviedb.org/3";
+const IMG = "https://image.tmdb.org/t/p";
+
+async function tmdb<T>(path: string): Promise<T> {
+    const token = process.env.TMDB_READ_ACCESS_TOKEN;
+    if (!token) throw new Error("TMDB_READ_ACCESS_TOKEN is not set");
+    const res = await fetch(`${BASE}${path}`, {
+        headers: { accept: "application/json", Authorization: `Bearer ${token}` },
+        cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`TMDB ${res.status} for ${path.split("?")[0]}`);
+    return res.json() as Promise<T>;
+}
+
+export type TmdbKind = "movie" | "tv";
+
+export type TmdbSearchResult = {
+    kind: TmdbKind;
+    sourceId: string;
+    name: string;
+    year: number | null;
+    posterUrl: string | null;
+    overview: string | null;
+};
+
+type RawSearch = {
+    results: {
+        id: number;
+        media_type: string;
+        title?: string;
+        name?: string;
+        release_date?: string;
+        first_air_date?: string;
+        poster_path?: string | null;
+        overview?: string;
+        popularity?: number;
+    }[];
+};
+
+const yearOf = (date?: string | null) => (date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
+
+export async function searchTmdb(query: string): Promise<TmdbSearchResult[]> {
+    const data = await tmdb<RawSearch>(`/search/multi?query=${encodeURIComponent(query)}&include_adult=false`);
+    return data.results
+        .filter((r) => r.media_type === "movie" || r.media_type === "tv")
+        .slice(0, 12)
+        .map((r) => ({
+            kind: r.media_type as TmdbKind,
+            sourceId: String(r.id),
+            name: r.title ?? r.name ?? "Untitled",
+            year: yearOf(r.release_date ?? r.first_air_date),
+            posterUrl: r.poster_path ? `${IMG}/w342${r.poster_path}` : null,
+            overview: r.overview || null,
+        }));
+}
+
+export type ProviderRef = { tmdbId: number; name: string; logoUrl: string | null };
+export type AvailabilityKind = "stream" | "free" | "ads" | "rent" | "buy";
+
+export type TmdbDetails = {
+    name: string;
+    year: number | null;
+    releaseDate: string | null;
+    overview: string | null;
+    posterUrl: string | null;
+    backdropUrl: string | null;
+    genres: string[];
+    runtimeMinutes: number | null;
+    details: { seasons?: number; episodes?: number; showStatus?: string };
+    availability: { provider: ProviderRef; type: AvailabilityKind }[];
+};
+
+type RawProvider = { provider_id: number; provider_name: string; logo_path?: string | null };
+type RawDetails = {
+    title?: string;
+    name?: string;
+    release_date?: string;
+    first_air_date?: string;
+    overview?: string;
+    poster_path?: string | null;
+    backdrop_path?: string | null;
+    genres?: { name: string }[];
+    runtime?: number | null;
+    episode_run_time?: number[];
+    last_episode_to_air?: { runtime?: number | null } | null;
+    number_of_seasons?: number;
+    number_of_episodes?: number;
+    status?: string;
+    "watch/providers"?: { results?: Record<string, Partial<Record<"flatrate" | "free" | "ads" | "rent" | "buy", RawProvider[]>>> };
+};
+
+const GROUPS: ["flatrate" | "free" | "ads" | "rent" | "buy", AvailabilityKind][] = [
+    ["flatrate", "stream"],
+    ["free", "free"],
+    ["ads", "ads"],
+    ["rent", "rent"],
+    ["buy", "buy"],
+];
+
+/** Everything we keep about a movie or show, including where it can be watched in a region. */
+export async function tmdbDetails(kind: TmdbKind, sourceId: string, region: string): Promise<TmdbDetails> {
+    const d = await tmdb<RawDetails>(`/${kind}/${encodeURIComponent(sourceId)}?append_to_response=watch/providers`);
+    const date = (kind === "movie" ? d.release_date : d.first_air_date) || null;
+    const runtime = kind === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime);
+    const regional = d["watch/providers"]?.results?.[region] ?? {};
+
+    const availability: TmdbDetails["availability"] = [];
+    for (const [group, type] of GROUPS) {
+        for (const p of regional[group] ?? []) {
+            availability.push({
+                type,
+                provider: {
+                    tmdbId: p.provider_id,
+                    name: p.provider_name,
+                    logoUrl: p.logo_path ? `${IMG}/w92${p.logo_path}` : null,
+                },
+            });
+        }
+    }
+
+    return {
+        name: d.title ?? d.name ?? "Untitled",
+        year: yearOf(date),
+        releaseDate: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
+        overview: d.overview || null,
+        posterUrl: d.poster_path ? `${IMG}/w500${d.poster_path}` : null,
+        backdropUrl: d.backdrop_path ? `${IMG}/w1280${d.backdrop_path}` : null,
+        genres: (d.genres ?? []).map((g) => g.name),
+        runtimeMinutes: typeof runtime === "number" && runtime > 0 ? runtime : null,
+        details: kind === "tv" ? { seasons: d.number_of_seasons, episodes: d.number_of_episodes, showStatus: d.status } : {},
+        availability,
+    };
+}

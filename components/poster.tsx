@@ -1,4 +1,4 @@
-import Image from "next/image";
+import { posterSrcSet } from "@/lib/artwork";
 
 // A title with no artwork still gets a block of its own colour, so a list
 // never has holes in it.
@@ -37,7 +37,19 @@ export function Poster({
       style={{ background: colorFor(name) }}
     >
       {url ? (
-        <Image src={url} alt="" fill sizes={sizes} priority={priority} className="object-cover" />
+        // Straight from the artwork host, not next/image: see lib/artwork.ts.
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={url}
+          srcSet={posterSrcSet(url)}
+          sizes={sizes}
+          alt=""
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : undefined}
+          decoding="async"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 h-full w-full object-cover"
+        />
       ) : showName ? (
         <div className="absolute inset-0 flex items-end p-3 font-display text-lg leading-tight font-bold text-white">{name}</div>
       ) : null}

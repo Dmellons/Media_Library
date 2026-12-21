@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { watchedNext } from "@/app/actions";
 import { Poster } from "@/components/poster";
+import { ServiceLogo } from "@/components/service-logo";
 import { Submit } from "@/components/submit";
 import { BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, SectionTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -13,7 +14,13 @@ function WhereTag({ where }: { where: Where }) {
   if (physical) return <Tag>On your shelf · {FORMAT_LABELS[physical.format] ?? physical.format}</Tag>;
   const mine = subscriptionServices(where).find((s) => s.mine);
   if (where.onPlex) return <Tag tone="plex">Plex</Tag>;
-  if (mine) return <Tag tone="service">{mine.name}</Tag>;
+  if (mine)
+    return (
+      <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
+        <ServiceLogo name={mine.name} logoUrl={mine.logoUrl} size={24} />
+        {mine.name}
+      </span>
+    );
   const digital = where.copies[0];
   return digital ? <Tag>Owned on {FORMAT_LABELS[digital.format] ?? digital.format}</Tag> : null;
 }

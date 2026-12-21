@@ -81,7 +81,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
                       <div className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</div>
                       {r.services.length ? (
                         <div className="mt-1">
-                          <ServiceBadges services={r.services.slice(0, 4)} />
+                          <ServiceBadges services={r.services.slice(0, 5)} />
                         </div>
                       ) : (
                         <div className="text-sm text-muted">{isGame ? "No subscription" : "Not streaming"}</div>
@@ -107,7 +107,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
             })}
           </ul>
           <p className="text-[13px] text-muted">
-            A filled badge is a service your household pays for. An outlined badge carries the title, but you don&apos;t subscribe. Open a result to
+            A logo with a gold ring is a service your household pays for. A faded one carries the title, but you don&apos;t subscribe. Open a result to see the services by name. Open a result to
             add a copy you own, or to give it a different status.
           </p>
         </>

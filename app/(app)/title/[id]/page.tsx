@@ -169,7 +169,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
             <div className="flex flex-col gap-1.5">
               <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</h3>
               {services.length ? (
-                <ServiceBadges services={services} />
+                <ServiceBadges services={services} names />
               ) : (
                 <p className="text-ink-soft">
                   {isGame ? "Not on Game Pass right now." : `Not on a streaming service in ${household.region} right now.`}

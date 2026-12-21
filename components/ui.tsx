@@ -1,6 +1,7 @@
 // Small shared pieces. Their looks come from the tokens in app/globals.css.
 import Link from "next/link";
 import type { ServiceBadge } from "@/lib/queries";
+import { ServiceLogo } from "./service-logo";
 
 export const BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 font-medium";
 export const BUTTON_PRIMARY = `${BUTTON} bg-accent font-semibold text-on-accent`;
@@ -46,19 +47,29 @@ export function ChipRow({ label, children }: { label: string; children: React.Re
   );
 }
 
-/** Filled for a service the household pays for; outlined for one that carries the title but they do not have. */
-export function ServiceBadges({ services }: { services: ServiceBadge[] }) {
+/**
+ * Services as logos. A service the household pays for has a gold ring and full
+ * colour; one that carries the title but they do not have is faded. With
+ * `names`, each logo has its name beside it.
+ */
+export function ServiceBadges({ services, names = false }: { services: ServiceBadge[]; names?: boolean }) {
   return (
-    <ul className="flex flex-wrap gap-1.5">
+    <ul className={`flex flex-wrap ${names ? "gap-2" : "gap-1.5"}`}>
       {services.map((s) => (
         <li
           key={s.providerId}
-          className={`rounded-md border px-2.5 py-1 text-[13px] font-semibold ${
-            s.mine ? "border-accent bg-accent text-on-accent" : "border-[#4a515d] text-ink-soft"
+          title={s.mine ? `${s.name} (you have this)` : s.name}
+          className={`inline-flex items-center gap-2 rounded-lg ${names ? "border py-1 pr-3 pl-1" : ""} ${
+            s.mine ? `${names ? "border-accent" : ""}` : `opacity-55 ${names ? "border-[#4a515d]" : ""}`
           }`}
         >
-          {s.name}
-          {s.mine && <span className="sr-only"> (you have this)</span>}
+          <span className={`inline-flex rounded-lg ${s.mine && !names ? "ring-2 ring-accent ring-offset-2 ring-offset-surface" : ""}`}>
+            <ServiceLogo name={s.name} logoUrl={s.logoUrl} size={names ? 28 : 32} />
+          </span>
+          <span className={names ? "text-[13px] font-semibold" : "sr-only"}>
+            {s.name}
+            {s.mine && <span className="sr-only"> (you have this)</span>}
+          </span>
         </li>
       ))}
     </ul>

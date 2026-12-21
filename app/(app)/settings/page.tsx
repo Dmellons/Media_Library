@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { loadServiceList, saveHousehold, setService } from "@/app/actions";
+import { ServiceLogo } from "@/components/service-logo";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
@@ -26,10 +27,11 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <input type="hidden" name="on" value={String(on)} />
       <Submit
         aria-label={`${on ? "Add" : "Remove"} ${c.name}`}
-        className={`inline-flex min-h-11 items-center gap-2 rounded-full border px-4 font-medium ${
+        className={`inline-flex min-h-11 items-center gap-2 rounded-full border py-1 pr-4 pl-1.5 font-medium ${
           on ? "border-line-strong text-ink" : "border-accent bg-accent text-on-accent"
         }`}
       >
+        <ServiceLogo name={c.name} logoUrl={c.logoUrl} size={30} />
         {c.name}
         <span aria-hidden="true">{on ? "+" : "×"}</span>
       </Submit>

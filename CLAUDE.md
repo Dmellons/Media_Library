@@ -58,43 +58,26 @@ own notes: this Next version differs from older ones, so check
   SSH alias `github-dmellons` (see `~/.ssh/config`), which signs in as Dmellons;
   plain `git push` works. The `gh` CLI login is expired.
 
-## Where things stand (18 December 2026)
+## Where things stand (21 December 2026)
+
+Read `docs/build-plan.md` for what is built and what is next.
 
 Done:
-- Schema (`db/schema.ts`, 17 tables) applied to Postgres.
-- Watchlist data exported and loaded: 9 households, 10 users, 249 titles,
-  250 entries, 170 copies, 10 Plex requests, 15 subscriptions. Reload with
-  `npm run export:appwrite && npm run migrate:load -- --reset` (this wipes
-  anything added in the new app, so stop doing it once people use it).
-- Google sign-in, sessions and sign-out. David has signed in for real on the
-  live site and was matched to his migrated library.
-- A placeholder home page showing the signed-in user's library counts. That is
-  ALL the site does today: David's words were "zero functionality", so working
-  screens are the priority.
-- `lib/tmdb.ts` (search, details, where-to-watch) and `lib/igdb.ts` (game
-  search, details) are written but have never been run. IGDB's filter field is
-  `game_type`; the older `category` returns nothing.
-- A clickable mockup of the four screens, with a phone layout:
-  https://claude.ai/artifact/32MeSLqx9hBkv8ukGFYLr2 . David has not commented
-  on it yet. Its colours and type are the tokens in `app/globals.css`.
-
-Next, in order:
-1. Title refresh and availability sync from TMDB (posters, genres, runtimes,
-   streaming providers per household region), writing `availability` and
-   `availability_events`; the daily Game Pass catalogue.
-2. App shell with a bottom tab bar: Tonight, Library, Shelf, Discover.
-3. Library, then title pages with status, rating and favourite.
-4. Discover: search TMDB and IGDB, add to queue, show "Owned" and
-   "Streaming on / Included with".
-5. Tonight: queued titles available on the household's services, shelf or Plex.
-6. Shelf, barcode scanning, board games and plays, suggestions with feedback,
-   alerts, Plex sync.
-7. The read API for Jarvis, then cut over from Watchlist.
+- Schema (`db/schema.ts`, 17 tables), the Watchlist migration, Google sign-in.
+- Round 1 of the site: shell with bottom tab bar, Tonight, Library, title pages,
+  Discover, Shelf, Settings, and the daily refresh job. Built and tested in a
+  cloud session against invented data (`scripts/dev-seed.ts`) and a stand-in
+  TMDB (`scripts/fake-tmdb.mjs`). It has NOT yet run against the real TMDB,
+  IGDB or Game Pass catalogue, or against the migrated data.
+- Pages call `requireUser()` themselves; the layout's check does not protect them.
+- Changes go through server actions in `app/actions.ts`; reads are in `lib/queries.ts`.
 
 Open items:
-- The subscription "Provider 531" is Paramount+; merge it with the other Paramount row.
+- The subscription "Provider 531" is Paramount+, which TMDB no longer lists
+  under that id; David picks the right one in Settings.
 - PS Plus has no official catalogue feed; the source is undecided (see `docs/plan.md`).
 - Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
   invite-only). David has not said which he wants.
 - `BGG_API_TOKEN` is empty; David has a BoardGameGeek account but no token yet.
+- `CRON_SECRET` and the crontab line in `deploy/README.md` are not set up.
 - A security policy header (CSP) like Watchlist's has not been added here.

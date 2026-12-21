@@ -1,7 +1,8 @@
 // lib/tmdb.ts — The Movie Database: search, details and where-to-watch.
 import "server-only";
 
-const BASE = "https://api.themoviedb.org/3";
+// TMDB_BASE_URL exists so tests can point the client at a local stand-in.
+const BASE = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
 const IMG = "https://image.tmdb.org/t/p";
 
 async function tmdb<T>(path: string): Promise<T> {
@@ -60,6 +61,8 @@ export async function searchTmdb(query: string): Promise<TmdbSearchResult[]> {
 export type ProviderRef = { tmdbId: number; name: string; logoUrl: string | null };
 export type AvailabilityKind = "stream" | "free" | "ads" | "rent" | "buy";
 
+export type RegionalAvailability = { region: string; provider: ProviderRef; type: AvailabilityKind };
+
 export type TmdbDetails = {
     name: string;
     year: number | null;
@@ -69,11 +72,12 @@ export type TmdbDetails = {
     backdropUrl: string | null;
     genres: string[];
     runtimeMinutes: number | null;
-    details: { seasons?: number; episodes?: number; showStatus?: string };
-    availability: { provider: ProviderRef; type: AvailabilityKind }[];
+    details: { seasons?: number; episodes?: number; showStatus?: string; seasonEpisodes?: number[] };
+    availability: RegionalAvailability[];
 };
 
 type RawProvider = { provider_id: number; provider_name: string; logo_path?: string | null };
+type RawWatchProviders = { results?: Record<string, Partial<Record<"flatrate" | "free" | "ads" | "rent" | "buy", RawProvider[]>>> };
 type RawDetails = {
     title?: string;
     name?: string;
@@ -88,8 +92,9 @@ type RawDetails = {
     last_episode_to_air?: { runtime?: number | null } | null;
     number_of_seasons?: number;
     number_of_episodes?: number;
+    seasons?: { season_number: number; episode_count: number }[];
     status?: string;
-    "watch/providers"?: { results?: Record<string, Partial<Record<"flatrate" | "free" | "ads" | "rent" | "buy", RawProvider[]>>> };
+    "watch/providers"?: RawWatchProviders;
 };
 
 const GROUPS: ["flatrate" | "free" | "ads" | "rent" | "buy", AvailabilityKind][] = [
@@ -100,26 +105,37 @@ const GROUPS: ["flatrate" | "free" | "ads" | "rent" | "buy", AvailabilityKind][]
     ["buy", "buy"],
 ];
 
-/** Everything we keep about a movie or show, including where it can be watched in a region. */
-export async function tmdbDetails(kind: TmdbKind, sourceId: string, region: string): Promise<TmdbDetails> {
+function regionalAvailability(raw: RawWatchProviders | undefined, regions: string[]): RegionalAvailability[] {
+    const out: RegionalAvailability[] = [];
+    for (const region of regions) {
+        const regional = raw?.results?.[region] ?? {};
+        for (const [group, type] of GROUPS) {
+            for (const p of regional[group] ?? []) {
+                out.push({
+                    region,
+                    type,
+                    provider: {
+                        tmdbId: p.provider_id,
+                        name: p.provider_name,
+                        logoUrl: p.logo_path ? `${IMG}/w92${p.logo_path}` : null,
+                    },
+                });
+            }
+        }
+    }
+    return out;
+}
+
+/** Everything we keep about a movie or show, including where it can be watched in each region asked for. */
+export async function tmdbDetails(kind: TmdbKind, sourceId: string, regions: string[]): Promise<TmdbDetails> {
     const d = await tmdb<RawDetails>(`/${kind}/${encodeURIComponent(sourceId)}?append_to_response=watch/providers`);
     const date = (kind === "movie" ? d.release_date : d.first_air_date) || null;
     const runtime = kind === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime);
-    const regional = d["watch/providers"]?.results?.[region] ?? {};
-
-    const availability: TmdbDetails["availability"] = [];
-    for (const [group, type] of GROUPS) {
-        for (const p of regional[group] ?? []) {
-            availability.push({
-                type,
-                provider: {
-                    tmdbId: p.provider_id,
-                    name: p.provider_name,
-                    logoUrl: p.logo_path ? `${IMG}/w92${p.logo_path}` : null,
-                },
-            });
-        }
-    }
+    // Season 0 is "Specials"; progress counts the numbered seasons only.
+    const seasonEpisodes = (d.seasons ?? [])
+        .filter((s) => s.season_number > 0)
+        .sort((a, b) => a.season_number - b.season_number)
+        .map((s) => s.episode_count);
 
     return {
         name: d.title ?? d.name ?? "Untitled",
@@ -130,7 +146,36 @@ export async function tmdbDetails(kind: TmdbKind, sourceId: string, region: stri
         backdropUrl: d.backdrop_path ? `${IMG}/w1280${d.backdrop_path}` : null,
         genres: (d.genres ?? []).map((g) => g.name),
         runtimeMinutes: typeof runtime === "number" && runtime > 0 ? runtime : null,
-        details: kind === "tv" ? { seasons: d.number_of_seasons, episodes: d.number_of_episodes, showStatus: d.status } : {},
-        availability,
+        details:
+            kind === "tv"
+                ? { seasons: d.number_of_seasons, episodes: d.number_of_episodes, showStatus: d.status, seasonEpisodes }
+                : {},
+        availability: regionalAvailability(d["watch/providers"], regions),
     };
+}
+
+/** Where one search result can be watched, without the rest of its details. */
+export async function tmdbAvailability(kind: TmdbKind, sourceId: string, region: string): Promise<RegionalAvailability[]> {
+    const raw = await tmdb<RawWatchProviders>(`/${kind}/${encodeURIComponent(sourceId)}/watch/providers`);
+    return regionalAvailability(raw, [region]);
+}
+
+/** Every streaming service TMDB knows in a region, most used first. */
+export async function tmdbProviderList(region: string): Promise<ProviderRef[]> {
+    const seen = new Map<number, ProviderRef & { priority: number }>();
+    for (const kind of ["movie", "tv"] as const) {
+        const data = await tmdb<{ results?: (RawProvider & { display_priorities?: Record<string, number> })[] }>(
+            `/watch/providers/${kind}?watch_region=${encodeURIComponent(region)}`,
+        );
+        for (const p of data.results ?? []) {
+            if (seen.has(p.provider_id)) continue;
+            seen.set(p.provider_id, {
+                tmdbId: p.provider_id,
+                name: p.provider_name,
+                logoUrl: p.logo_path ? `${IMG}/w92${p.logo_path}` : null,
+                priority: p.display_priorities?.[region] ?? 999,
+            });
+        }
+    }
+    return [...seen.values()].sort((a, b) => a.priority - b.priority).map((p) => ({ tmdbId: p.tmdbId, name: p.name, logoUrl: p.logoUrl }));
 }

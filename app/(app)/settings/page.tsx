@@ -3,6 +3,7 @@ import { loadServiceList, saveHousehold, setService } from "@/app/actions";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { ensureGameSubscriptions } from "@/lib/catalog";
 import { getHousehold, serviceChoices } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -11,6 +12,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
   const user = await requireUser();
   const params = await searchParams;
   const find = (Array.isArray(params.find) ? params.find[0] : (params.find ?? "")).trim().toLowerCase().slice(0, 50);
+  await ensureGameSubscriptions();
   const [household, choices] = await Promise.all([getHousehold(user.householdId), serviceChoices(user)]);
 
   const mine = choices.filter((c) => c.mine);
@@ -47,6 +49,9 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           <>
             <h3 className="mt-2 text-xs font-semibold tracking-wider text-muted uppercase">Game subscriptions</h3>
             <div className="flex flex-wrap gap-2">{games.map((c) => toggle(c, true))}</div>
+            {choices.some((c) => c.source === "playstation") && (
+              <p className="text-[13px] text-muted">PS Plus is saved, but games do not show as included with it yet: Sony publishes no list of them.</p>
+            )}
           </>
         )}
 

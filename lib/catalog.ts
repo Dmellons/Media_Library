@@ -40,6 +40,26 @@ export async function householdRegions(): Promise<string[]> {
 // Providers
 // ---------------------------------------------------------------------------
 
+/**
+ * PlayStation Plus tiers, so a household can say which it pays for. Nothing
+ * fills in which games each tier includes yet: Sony publishes no catalogue
+ * feed (see docs/plan.md).
+ */
+export const PS_PLUS_TIERS = [
+    { sourceId: "essential", name: "PS Plus Essential" },
+    { sourceId: "extra", name: "PS Plus Extra" },
+    { sourceId: "premium", name: "PS Plus Premium" },
+] as const;
+
+/** Creates the game subscription rows (Game Pass and PS Plus tiers) if they are missing. */
+export async function ensureGameSubscriptions(): Promise<void> {
+    await gamePassProviderIds();
+    await db
+        .insert(schema.providers)
+        .values(PS_PLUS_TIERS.map((t) => ({ source: "playstation" as const, sourceId: t.sourceId, name: t.name })))
+        .onConflictDoNothing();
+}
+
 /** Finds or creates the provider rows for TMDB services, keeping names and logos current. */
 async function tmdbProviderIds(refs: ProviderRef[]): Promise<Map<number, string>> {
     const unique = [...new Map(refs.map((r) => [r.tmdbId, r])).values()];
@@ -77,7 +97,7 @@ export async function gamePassProviderIds(): Promise<Record<string, string>> {
 export async function syncProviderList(region: string): Promise<number> {
     const list = await tmdbProviderList(region);
     await tmdbProviderIds(list);
-    await gamePassProviderIds();
+    await ensureGameSubscriptions();
     return list.length;
 }
 

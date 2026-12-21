@@ -12,7 +12,7 @@
     "db:studio": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs studio",
     "export:appwrite": "tsx --env-file=../watchlist/.env scripts/export-appwrite.ts",
     "migrate:dry-run": "tsx --env-file=.env scripts/migrate-from-watchlist.ts",
-    "test": "tsx --test migration/*.test.ts",
+    "test": "tsx --test migration/*.test.ts lib/*.test.ts",
     "migrate:load": "tsx --env-file=.env scripts/load-migration.ts"
   },
   "dependencies": {

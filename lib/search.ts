@@ -1,0 +1,105 @@
+// lib/search.ts — one search across TMDB and IGDB, with what the household
+// already has laid over the results.
+import "server-only";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { CurrentUser } from "./auth";
+import { gamePassProviderIds } from "./catalog";
+import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
+import { searchGames } from "./igdb";
+import type { Kind, Status } from "./labels";
+import { getHousehold, knownTitles, subscriptionServices, type CopyBadge, type ServiceBadge } from "./queries";
+import { searchTmdb, tmdbAvailability } from "./tmdb";
+
+export type SearchResult = {
+    kind: Kind;
+    source: "tmdb" | "igdb";
+    sourceId: string;
+    name: string;
+    year: number | null;
+    posterUrl: string | null;
+    /** Set when the title is already in the app. */
+    titleId: string | null;
+    /** True when it is in this person's library, whatever its status. */
+    tracked: boolean;
+    status: Status | null;
+    copies: CopyBadge[];
+    onPlex: boolean;
+    services: ServiceBadge[];
+};
+
+export type SearchOutcome = { results: SearchResult[]; failed: ("movies and shows" | "video games")[] };
+
+const SUBSCRIPTION = new Set(["stream", "free", "ads"]);
+
+export async function searchEverything(user: Pick<CurrentUser, "id" | "householdId">, query: string): Promise<SearchOutcome> {
+    const household = await getHousehold(user.householdId);
+    const failed: SearchOutcome["failed"] = [];
+    const [screen, games] = await Promise.all([
+        searchTmdb(query).catch((error) => {
+            console.error("TMDB search failed:", error);
+            failed.push("movies and shows");
+            return [];
+        }),
+        searchGames(query).catch((error) => {
+            console.error("IGDB search failed:", error);
+            failed.push("video games");
+            return [];
+        }),
+    ]);
+
+    const base: SearchResult[] = [
+        ...screen.map((r) => ({ kind: r.kind as Kind, source: "tmdb" as const, sourceId: r.sourceId, name: r.name, year: r.year, posterUrl: r.posterUrl })),
+        ...games.map((g) => ({ kind: "video_game" as const, source: "igdb" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl })),
+    ].map((r) => ({ ...r, titleId: null, tracked: false, status: null, copies: [], onPlex: false, services: [] }));
+
+    const known = await knownTitles(user, base);
+    // The household's services by their id at the source, to mark live lookups as "yours".
+    const mine = await db
+        .select({ source: schema.providers.source, sourceId: schema.providers.sourceId })
+        .from(schema.householdServices)
+        .innerJoin(schema.providers, eq(schema.providers.id, schema.householdServices.providerId))
+        .where(and(eq(schema.householdServices.householdId, user.householdId)));
+    const isMine = (source: string, sourceId: string) => mine.some((m) => m.source === source && m.sourceId === sourceId);
+
+    const needsCatalogue = base.some((r) => r.kind === "video_game" && !known.has(`${r.source}:${r.kind}:${r.sourceId}`));
+    const catalogue = needsCatalogue ? await gamePassCatalogue(household.region) : null;
+    const gamePassIds = catalogue ? await gamePassProviderIds() : {};
+
+    const results = await Promise.all(
+        base.map(async (r): Promise<SearchResult> => {
+            const hit = known.get(`${r.source}:${r.kind}:${r.sourceId}`);
+            if (hit) {
+                return { ...r, titleId: hit.id, tracked: hit.tracked, status: hit.status, copies: hit.where.copies, onPlex: hit.where.onPlex, services: subscriptionServices(hit.where) };
+            }
+            // New to the app: ask the source where it is right now.
+            if (r.source === "tmdb" && (r.kind === "movie" || r.kind === "tv")) {
+                const rows = await tmdbAvailability(r.kind, r.sourceId, household.region).catch(() => []);
+                const services = new Map<number, ServiceBadge>();
+                for (const row of rows) {
+                    if (!SUBSCRIPTION.has(row.type) || services.has(row.provider.tmdbId)) continue;
+                    services.set(row.provider.tmdbId, {
+                        providerId: `tmdb:${row.provider.tmdbId}`,
+                        name: row.provider.name,
+                        logoUrl: row.provider.logoUrl,
+                        type: row.type,
+                        mine: isMine("tmdb", String(row.provider.tmdbId)),
+                    });
+                }
+                return { ...r, services: [...services.values()].sort((a, b) => Number(b.mine) - Number(a.mine)) };
+            }
+            if (r.kind === "video_game" && catalogue) {
+                const services = tiersFor(catalogue, r.name).map((tier) => ({
+                    providerId: gamePassIds[tier] ?? `xbox:${tier}`,
+                    name: GAME_PASS_TIERS.find((t) => t.sourceId === tier)!.name,
+                    logoUrl: null,
+                    type: "included" as const,
+                    mine: isMine("xbox", tier),
+                }));
+                return { ...r, services: services.sort((a, b) => Number(b.mine) - Number(a.mine)) };
+            }
+            return r;
+        }),
+    );
+    return { results, failed };
+}

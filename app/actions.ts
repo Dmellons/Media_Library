@@ -1,0 +1,232 @@
+"use server";
+// app/actions.ts — every change a signed-in person can make.
+//
+// Each action reads the form it was posted with, checks who is asking, and
+// touches only that person's entries or their household's things. Forms post
+// here directly, so they work before the page's JavaScript has loaded.
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "@/db";
+import { requireUser } from "@/lib/auth";
+import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
+import { PHYSICAL_FORMATS, STATUSES, type Status } from "@/lib/labels";
+import { advance } from "@/lib/progress";
+import { getHousehold, getTitle } from "@/lib/queries";
+
+const text = (form: FormData, name: string) => {
+    const value = form.get(name);
+    return typeof value === "string" ? value.trim() : "";
+};
+
+const parseStatus = (raw: string): Status | null => (STATUSES.includes(raw as Status) ? (raw as Status) : null);
+
+/** Every screen shows library state, so a change anywhere refreshes them all. */
+const refreshAll = () => revalidatePath("/", "layout");
+
+type EntryPatch = Partial<typeof schema.entries.$inferInsert>;
+
+/** Creates the person's entry for a title if there is none, then applies the patch. */
+async function upsertEntry(userId: string, titleId: string, patch: EntryPatch) {
+    await db
+        .insert(schema.entries)
+        .values({ userId, titleId, ...patch })
+        .onConflictDoUpdate({
+            target: [schema.entries.userId, schema.entries.titleId],
+            set: { ...patch, updatedAt: new Date() },
+        });
+}
+
+/** The dates and counts that follow from a change of status. */
+async function statusPatch(userId: string, titleId: string, status: Status | null): Promise<EntryPatch> {
+    const [current] = await db
+        .select({ status: schema.entries.status, startedAt: schema.entries.startedAt, timesFinished: schema.entries.timesFinished })
+        .from(schema.entries)
+        .where(and(eq(schema.entries.userId, userId), eq(schema.entries.titleId, titleId)))
+        .limit(1);
+    const patch: EntryPatch = { status };
+    if (status === "in_progress" && !current?.startedAt) patch.startedAt = new Date();
+    if (status === "finished" && current?.status !== "finished") {
+        patch.finishedAt = new Date();
+        patch.timesFinished = (current?.timesFinished ?? 0) + 1;
+    }
+    return patch;
+}
+
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+
+/** Adds a search result to the person's library, creating the title if it is new to the app. */
+export async function addTitle(form: FormData) {
+    const user = await requireUser();
+    const key = parseTitleKey(text(form, "kind"), text(form, "source"), text(form, "sourceId"));
+    if (!key) return;
+    const titleId = await ensureTitle(key, text(form, "name").slice(0, 300) || "Untitled");
+    const status = parseStatus(text(form, "status"));
+    await upsertEntry(user.id, titleId, await statusPatch(user.id, titleId, status));
+    refreshAll();
+    if (text(form, "then") === "open") redirect(`/title/${titleId}`);
+}
+
+export async function setStatus(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    const status = parseStatus(text(form, "status"));
+    await upsertEntry(user.id, title.id, await statusPatch(user.id, title.id, status));
+    refreshAll();
+}
+
+export async function setRating(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    const n = Number(text(form, "rating"));
+    const rating = Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
+    await upsertEntry(user.id, title.id, { rating });
+    refreshAll();
+}
+
+export async function toggleFavorite(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    await upsertEntry(user.id, title.id, { isFavorite: text(form, "favorite") === "true" });
+    refreshAll();
+}
+
+/** "Watched": moves a show on by one episode, finishing it after the last. */
+export async function watchedNext(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title || title.kind !== "tv") return;
+    const [entry] = await db
+        .select({ season: schema.entries.season, episode: schema.entries.episode })
+        .from(schema.entries)
+        .where(and(eq(schema.entries.userId, user.id), eq(schema.entries.titleId, title.id)))
+        .limit(1);
+    const next = advance({ season: entry?.season ?? null, episode: entry?.episode ?? null }, title.details.seasonEpisodes);
+    const status: Status = next.finished ? "finished" : "in_progress";
+    await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), season: next.season, episode: next.episode });
+    refreshAll();
+}
+
+export async function setProgress(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    const whole = (raw: string) => {
+        const n = Number(raw);
+        return raw !== "" && Number.isInteger(n) && n >= 1 && n <= 9999 ? n : null;
+    };
+    await upsertEntry(user.id, title.id, { season: whole(text(form, "season")), episode: whole(text(form, "episode")) });
+    refreshAll();
+}
+
+export async function saveReview(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    await upsertEntry(user.id, title.id, { review: text(form, "review").slice(0, 5000) || null });
+    refreshAll();
+}
+
+/** Takes a title out of the person's library. The household's copies of it stay. */
+export async function removeEntry(form: FormData) {
+    const user = await requireUser();
+    const titleId = text(form, "titleId");
+    if (!(await getTitle(titleId))) return;
+    await db.delete(schema.entries).where(and(eq(schema.entries.userId, user.id), eq(schema.entries.titleId, titleId)));
+    refreshAll();
+}
+
+// ---------------------------------------------------------------------------
+// Shelf
+// ---------------------------------------------------------------------------
+
+export async function addCopy(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    const format = text(form, "format") as (typeof schema.copyFormat.enumValues)[number];
+    if (!title || !schema.copyFormat.enumValues.includes(format)) return;
+    await db.insert(schema.copies).values({
+        householdId: user.householdId,
+        titleId: title.id,
+        format,
+        medium: PHYSICAL_FORMATS.has(format) ? "physical" : "digital",
+        edition: text(form, "edition").slice(0, 200) || null,
+        addedBy: user.id,
+    });
+    // Owning something puts it in the library, with no status until there is a plan for it.
+    await db.insert(schema.entries).values({ userId: user.id, titleId: title.id }).onConflictDoNothing();
+    refreshAll();
+}
+
+export async function removeCopy(form: FormData) {
+    const user = await requireUser();
+    const copyId = text(form, "copyId");
+    if (!/^[0-9a-f-]{36}$/i.test(copyId)) return;
+    await db.delete(schema.copies).where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, user.householdId)));
+    refreshAll();
+}
+
+// ---------------------------------------------------------------------------
+// Plex
+// ---------------------------------------------------------------------------
+
+export async function requestOnPlex(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title || !user.canRequestPlex) return;
+    const [open] = await db
+        .select({ id: schema.requests.id })
+        .from(schema.requests)
+        .where(and(eq(schema.requests.userId, user.id), eq(schema.requests.titleId, title.id), eq(schema.requests.status, "open")))
+        .limit(1);
+    if (!open) await db.insert(schema.requests).values({ userId: user.id, titleId: title.id });
+    refreshAll();
+}
+
+// ---------------------------------------------------------------------------
+// Household settings
+// ---------------------------------------------------------------------------
+
+export async function setService(form: FormData) {
+    const user = await requireUser();
+    const providerId = text(form, "providerId");
+    if (!/^[0-9a-f-]{36}$/i.test(providerId)) return;
+    if (text(form, "on") === "true") {
+        const [provider] = await db.select({ id: schema.providers.id }).from(schema.providers).where(eq(schema.providers.id, providerId)).limit(1);
+        if (provider) await db.insert(schema.householdServices).values({ householdId: user.householdId, providerId }).onConflictDoNothing();
+    } else {
+        await db
+            .delete(schema.householdServices)
+            .where(and(eq(schema.householdServices.householdId, user.householdId), eq(schema.householdServices.providerId, providerId)));
+    }
+    refreshAll();
+}
+
+export async function saveHousehold(form: FormData) {
+    const user = await requireUser();
+    const name = text(form, "name").slice(0, 80);
+    const region = text(form, "region").toUpperCase();
+    const patch: Partial<typeof schema.households.$inferInsert> = {};
+    if (name) patch.name = name;
+    if (/^[A-Z]{2}$/.test(region)) patch.region = region;
+    if (Object.keys(patch).length) await db.update(schema.households).set(patch).where(eq(schema.households.id, user.householdId));
+    refreshAll();
+}
+
+/** Reads the streaming services TMDB lists for the household's region into the list to choose from. */
+export async function loadServiceList() {
+    const user = await requireUser();
+    const household = await getHousehold(user.householdId);
+    try {
+        await syncProviderList(household.region);
+    } catch (error) {
+        console.error("Could not list streaming services:", error);
+        redirect("/settings?services=unavailable");
+    }
+    refreshAll();
+}

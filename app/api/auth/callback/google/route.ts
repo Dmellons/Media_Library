@@ -6,7 +6,7 @@ import { SESSION_COOKIE, appUrl, cookieOptions, createSession, googleClient, use
 
 type IdTokenClaims = { sub?: string; email?: string; email_verified?: boolean; name?: string; picture?: string };
 
-const back = (error?: string) => NextResponse.redirect(`${appUrl()}/${error ? `?error=${error}` : ""}`);
+const back = (error?: string) => NextResponse.redirect(`${appUrl()}/${error ? `signin?error=${error}` : ""}`);
 
 export async function GET(req: NextRequest) {
     const jar = await cookies();

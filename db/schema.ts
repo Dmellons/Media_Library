@@ -156,6 +156,8 @@ export type TitleDetails = {
     seasons?: number;
     episodes?: number;
     showStatus?: string;
+    /** Episodes in each numbered season, season 1 first. */
+    seasonEpisodes?: number[];
     // video games
     platforms?: string[];
     // board games

@@ -8,6 +8,7 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { cache } from "react";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { Google } from "arctic";
 import { and, eq, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
@@ -159,4 +160,15 @@ export async function userForGoogleProfile(profile: GoogleProfile): Promise<Sign
         return user.id;
     });
     return { ok: true, userId };
+}
+
+/**
+ * The signed-in user, or a redirect to the sign-in page. Every signed-in page
+ * calls this itself: a layout and its page render side by side, so a check in
+ * the layout alone does not protect the page.
+ */
+export async function requireUser(): Promise<CurrentUser> {
+    const user = await getCurrentUser();
+    if (!user) redirect("/signin");
+    return user;
 }

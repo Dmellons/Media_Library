@@ -37,3 +37,33 @@ body {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
+
+/* Bottom sheets: up from the bottom edge on a phone. */
+dialog.sheet {
+  max-height: 85dvh;
+  overflow-y: auto;
+}
+
+dialog.sheet[open] {
+  animation: sheet-up 180ms ease-out;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.sheet[open] {
+    animation: none;
+  }
+}
+
+/* A phone zooms the page when a field's text is under 16px. */
+input,
+select,
+textarea {
+  font-size: 16px;
+}

@@ -1,0 +1,417 @@
+// lib/queries.ts — what each screen reads.
+//
+// Every function takes the signed-in user and returns only what that user may
+// see: their own entries, and their household's copies, services and Plex.
+import "server-only";
+import { cache } from "react";
+import { and, desc, eq, gt, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { CurrentUser } from "./auth";
+import type { Kind, Scope, Status } from "./labels";
+import { showProgress, type ShowProgress } from "./progress";
+
+type Viewer = Pick<CurrentUser, "id" | "householdId">;
+
+// ---------------------------------------------------------------------------
+// Household
+// ---------------------------------------------------------------------------
+
+export const getHousehold = cache(async (householdId: string) => {
+    const [household] = await db.select().from(schema.households).where(eq(schema.households.id, householdId)).limit(1);
+    const members = await db
+        .select({ id: schema.users.id, name: schema.users.name, avatarUrl: schema.users.avatarUrl })
+        .from(schema.users)
+        .where(eq(schema.users.householdId, householdId))
+        .orderBy(schema.users.createdAt);
+    return { ...household, members };
+});
+
+export const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
+
+// ---------------------------------------------------------------------------
+// Where a title can be watched or played
+// ---------------------------------------------------------------------------
+
+export type ServiceBadge = {
+    providerId: string;
+    name: string;
+    logoUrl: string | null;
+    type: "stream" | "free" | "ads" | "rent" | "buy" | "included";
+    /** True when the household pays for this service. */
+    mine: boolean;
+};
+export type CopyBadge = { id: string; format: string; medium: "physical" | "digital"; edition: string | null };
+export type Where = { services: ServiceBadge[]; copies: CopyBadge[]; onPlex: boolean };
+
+const EMPTY: Where = { services: [], copies: [], onPlex: false };
+const SUBSCRIPTION_TYPES = new Set(["stream", "free", "ads", "included"]);
+
+/** Services that come with a subscription (not rent or buy), the household's own first. */
+export const subscriptionServices = (where: Where) =>
+    dedupeServices(where.services.filter((s) => SUBSCRIPTION_TYPES.has(s.type))).sort((a, b) => Number(b.mine) - Number(a.mine));
+
+function dedupeServices(services: ServiceBadge[]): ServiceBadge[] {
+    return [...new Map(services.map((s) => [s.providerId, s])).values()];
+}
+
+/** True when the household can start this now without paying for anything new. */
+export const availableNow = (where: Where) =>
+    where.onPlex || where.copies.length > 0 || where.services.some((s) => s.mine && SUBSCRIPTION_TYPES.has(s.type));
+
+/** One line for lists: "Max", "On your shelf · 4K Blu-ray", "Owned on Steam · also on Game Pass". */
+export function whereLine(where: Where, formatLabels: Record<string, string>): string {
+    const parts: string[] = [];
+    const physical = where.copies.filter((c) => c.medium === "physical");
+    const digital = where.copies.filter((c) => c.medium === "digital");
+    if (physical.length) parts.push(`On your shelf · ${[...new Set(physical.map((c) => formatLabels[c.format] ?? c.format))].join(", ")}`);
+    if (digital.length) parts.push(`Owned on ${[...new Set(digital.map((c) => formatLabels[c.format] ?? c.format))].join(", ")}`);
+    if (where.onPlex) parts.push("Plex");
+    const mine = subscriptionServices(where).filter((s) => s.mine).map((s) => s.name);
+    if (mine.length) parts.push(parts.length ? `also on ${mine.join(", ")}` : mine.join(", "));
+    return parts.join(" · ");
+}
+
+export async function whereFor(viewer: Viewer, titleIds: string[]): Promise<Map<string, Where>> {
+    const out = new Map<string, Where>();
+    const ids = [...new Set(titleIds)];
+    if (ids.length === 0) return out;
+    const household = await getHousehold(viewer.householdId);
+    const at = (id: string) => {
+        let w = out.get(id);
+        if (!w) out.set(id, (w = { services: [], copies: [], onPlex: false }));
+        return w;
+    };
+
+    const [services, copies, plex] = await Promise.all([
+        db
+            .select({
+                titleId: schema.availability.titleId,
+                providerId: schema.providers.id,
+                name: schema.providers.name,
+                logoUrl: schema.providers.logoUrl,
+                type: schema.availability.type,
+                mine: sql<boolean>`${schema.householdServices.providerId} is not null`,
+            })
+            .from(schema.availability)
+            .innerJoin(schema.providers, eq(schema.providers.id, schema.availability.providerId))
+            .leftJoin(
+                schema.householdServices,
+                and(eq(schema.householdServices.providerId, schema.providers.id), eq(schema.householdServices.householdId, viewer.householdId)),
+            )
+            .where(and(inArray(schema.availability.titleId, ids), eq(schema.availability.region, household.region)))
+            .orderBy(schema.providers.name),
+        db
+            .select({ id: schema.copies.id, titleId: schema.copies.titleId, format: schema.copies.format, medium: schema.copies.medium, edition: schema.copies.edition })
+            .from(schema.copies)
+            .where(and(eq(schema.copies.householdId, viewer.householdId), inArray(schema.copies.titleId, ids)))
+            .orderBy(schema.copies.addedAt),
+        db
+            .select({ titleId: schema.plexItems.titleId })
+            .from(schema.plexItems)
+            .where(and(eq(schema.plexItems.householdId, viewer.householdId), inArray(schema.plexItems.titleId, ids))),
+    ]);
+
+    for (const { titleId, ...s } of services) at(titleId).services.push(s);
+    for (const { titleId, ...c } of copies) at(titleId!).copies.push(c);
+    for (const { titleId } of plex) at(titleId).onPlex = true;
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// Library
+// ---------------------------------------------------------------------------
+
+const titleColumns = {
+    id: schema.titles.id,
+    kind: schema.titles.kind,
+    name: schema.titles.name,
+    year: schema.titles.year,
+    posterUrl: schema.titles.posterUrl,
+    runtimeMinutes: schema.titles.runtimeMinutes,
+    details: schema.titles.details,
+};
+
+const scopeCondition = (scope: Scope) => (scope === "none" ? isNull(schema.entries.status) : eq(schema.entries.status, scope));
+
+export async function libraryCounts(viewer: Viewer, kind?: Kind): Promise<Record<Scope, number>> {
+    const rows = await db
+        .select({ scope: sql<Scope>`coalesce(${schema.entries.status}::text, 'none')`, count: sql<number>`count(*)::int` })
+        .from(schema.entries)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
+        .where(and(eq(schema.entries.userId, viewer.id), kind ? eq(schema.titles.kind, kind) : undefined))
+        .groupBy(schema.entries.status);
+    const counts: Record<Scope, number> = { queued: 0, in_progress: 0, paused: 0, finished: 0, dropped: 0, none: 0 };
+    for (const row of rows) counts[row.scope] = row.count;
+    return counts;
+}
+
+export type LibrarySort = "recent" | "name" | "rating";
+export const LIBRARY_PAGE = 60;
+
+export async function libraryRows(
+    viewer: Viewer,
+    opts: { scope: Scope; kind?: Kind; q?: string; sort?: LibrarySort; favorites?: boolean; limit?: number },
+) {
+    const order =
+        opts.sort === "name"
+            ? [schema.titles.name]
+            : opts.sort === "rating"
+              ? [sql`${schema.entries.rating} desc nulls last`, schema.titles.name]
+              : [desc(schema.entries.updatedAt), schema.titles.name];
+    const rows = await db
+        .select({
+            ...titleColumns,
+            status: schema.entries.status,
+            rating: schema.entries.rating,
+            isFavorite: schema.entries.isFavorite,
+            season: schema.entries.season,
+            episode: schema.entries.episode,
+        })
+        .from(schema.entries)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
+        .where(and(
+            eq(schema.entries.userId, viewer.id),
+            scopeCondition(opts.scope),
+            opts.kind ? eq(schema.titles.kind, opts.kind) : undefined,
+            opts.favorites ? eq(schema.entries.isFavorite, true) : undefined,
+            opts.q ? ilike(schema.titles.name, `%${opts.q.replace(/[%_\\]/g, "\\$&")}%`) : undefined,
+        ))
+        .orderBy(...order)
+        .limit((opts.limit ?? LIBRARY_PAGE) + 1);
+    const where = await whereFor(viewer, rows.map((r) => r.id));
+    return rows.map((r) => ({ ...r, where: where.get(r.id) ?? EMPTY }));
+}
+
+// ---------------------------------------------------------------------------
+// Tonight
+// ---------------------------------------------------------------------------
+
+export type TonightPick = {
+    id: string;
+    kind: Kind;
+    name: string;
+    year: number | null;
+    posterUrl: string | null;
+    runtimeMinutes: number | null;
+    details: schema.TitleDetails;
+    where: Where;
+};
+
+/**
+ * Queued titles the household can start right now. With `together`, only
+ * titles every member of the household has queued.
+ */
+export async function tonightPicks(viewer: Viewer, together: boolean): Promise<{ picks: TonightPick[]; queued: number }> {
+    const household = await getHousehold(viewer.householdId);
+    const memberIds = together ? household.members.map((m) => m.id) : [viewer.id];
+    const rows = await db
+        .select({ ...titleColumns, addedAt: sql<Date>`min(${schema.entries.addedAt})` })
+        .from(schema.entries)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
+        .where(and(inArray(schema.entries.userId, memberIds), eq(schema.entries.status, "queued")))
+        .groupBy(schema.titles.id)
+        .having(sql`count(distinct ${schema.entries.userId}) = ${memberIds.length}`)
+        .orderBy(sql`min(${schema.entries.addedAt}) desc`);
+    const where = await whereFor(viewer, rows.map((r) => r.id));
+    const picks = rows.map((r) => ({ ...r, where: where.get(r.id) ?? EMPTY })).filter((r) => availableNow(r.where));
+    return { picks, queued: rows.length };
+}
+
+export type UpNextRow = {
+    id: string;
+    kind: Kind;
+    name: string;
+    posterUrl: string | null;
+    season: number | null;
+    episode: number | null;
+    progress: ShowProgress | null;
+    where: Where;
+};
+
+/** What the viewer is part-way through. */
+export async function upNext(viewer: Viewer): Promise<UpNextRow[]> {
+    const rows = await db
+        .select({ ...titleColumns, season: schema.entries.season, episode: schema.entries.episode })
+        .from(schema.entries)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
+        .where(and(eq(schema.entries.userId, viewer.id), eq(schema.entries.status, "in_progress")))
+        .orderBy(desc(schema.entries.updatedAt))
+        .limit(12);
+    const where = await whereFor(viewer, rows.map((r) => r.id));
+    return rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        posterUrl: r.posterUrl,
+        season: r.season,
+        episode: r.episode,
+        progress: r.kind === "tv" ? showProgress(r, r.details.seasonEpisodes) : null,
+        where: where.get(r.id) ?? EMPTY,
+    }));
+}
+
+export type ServiceChange = { titleId: string; name: string; provider: string; change: "added" | "removed"; at: Date; status: Status | null };
+
+/** Recent arrivals and departures on the household's own services, for titles the viewer tracks. */
+export async function serviceChanges(viewer: Viewer, days = 30): Promise<ServiceChange[]> {
+    const household = await getHousehold(viewer.householdId);
+    return db
+        .select({
+            titleId: schema.titles.id,
+            name: schema.titles.name,
+            provider: schema.providers.name,
+            change: schema.availabilityEvents.change,
+            at: schema.availabilityEvents.at,
+            status: schema.entries.status,
+        })
+        .from(schema.availabilityEvents)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.availabilityEvents.titleId))
+        .innerJoin(schema.providers, eq(schema.providers.id, schema.availabilityEvents.providerId))
+        .innerJoin(
+            schema.householdServices,
+            and(eq(schema.householdServices.providerId, schema.providers.id), eq(schema.householdServices.householdId, viewer.householdId)),
+        )
+        .innerJoin(schema.entries, and(eq(schema.entries.titleId, schema.titles.id), eq(schema.entries.userId, viewer.id)))
+        .where(and(
+            eq(schema.availabilityEvents.region, household.region),
+            inArray(schema.availabilityEvents.type, ["stream", "free", "ads", "included"]),
+            gt(schema.availabilityEvents.at, sql`now() - make_interval(days => ${days})`),
+            sql`(${schema.entries.status} is null or ${schema.entries.status} in ('queued', 'in_progress', 'paused'))`,
+        ))
+        .orderBy(desc(schema.availabilityEvents.at))
+        .limit(8);
+}
+
+// ---------------------------------------------------------------------------
+// One title
+// ---------------------------------------------------------------------------
+
+export async function getTitle(titleId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(titleId)) return null;
+    const [title] = await db.select().from(schema.titles).where(eq(schema.titles.id, titleId)).limit(1);
+    return title ?? null;
+}
+
+export async function titlePage(viewer: Viewer, titleId: string) {
+    const [[entry], others, where, [request]] = await Promise.all([
+        db.select().from(schema.entries).where(and(eq(schema.entries.userId, viewer.id), eq(schema.entries.titleId, titleId))).limit(1),
+        // What the rest of the household thinks; a household shares a sofa.
+        db
+            .select({ name: schema.users.name, status: schema.entries.status, rating: schema.entries.rating })
+            .from(schema.entries)
+            .innerJoin(schema.users, eq(schema.users.id, schema.entries.userId))
+            .where(and(eq(schema.entries.titleId, titleId), eq(schema.users.householdId, viewer.householdId), sql`${schema.users.id} <> ${viewer.id}`)),
+        whereFor(viewer, [titleId]),
+        db
+            .select({ status: schema.requests.status })
+            .from(schema.requests)
+            .where(and(eq(schema.requests.userId, viewer.id), eq(schema.requests.titleId, titleId)))
+            .orderBy(desc(schema.requests.createdAt))
+            .limit(1),
+    ]);
+    return { entry: entry ?? null, others, where: where.get(titleId) ?? EMPTY, request: request ?? null };
+}
+
+// ---------------------------------------------------------------------------
+// Shelf
+// ---------------------------------------------------------------------------
+
+export type ShelfCopy = {
+    copyId: string;
+    format: string;
+    medium: "physical" | "digital";
+    edition: string | null;
+    label: string | null;
+    titleId: string | null;
+    kind: Kind | null;
+    name: string | null;
+    year: number | null;
+    posterUrl: string | null;
+    details: schema.TitleDetails | null;
+    runtimeMinutes: number | null;
+    myStatus: Status | null;
+};
+
+export async function shelf(viewer: Viewer) {
+    const [copies, [{ services }], plays] = await Promise.all([
+        db
+            .select({
+                copyId: schema.copies.id,
+                format: schema.copies.format,
+                medium: schema.copies.medium,
+                edition: schema.copies.edition,
+                label: schema.copies.label,
+                titleId: schema.titles.id,
+                kind: schema.titles.kind,
+                name: schema.titles.name,
+                year: schema.titles.year,
+                posterUrl: schema.titles.posterUrl,
+                details: schema.titles.details,
+                runtimeMinutes: schema.titles.runtimeMinutes,
+                myStatus: schema.entries.status,
+            })
+            .from(schema.copies)
+            .leftJoin(schema.titles, eq(schema.titles.id, schema.copies.titleId))
+            .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.copies.titleId), eq(schema.entries.userId, viewer.id)))
+            .where(eq(schema.copies.householdId, viewer.householdId))
+            .orderBy(sql`coalesce(${schema.titles.name}, ${schema.copies.label})`),
+        db.select({ services: sql<number>`count(*)::int` }).from(schema.householdServices).where(eq(schema.householdServices.householdId, viewer.householdId)),
+        db
+            .select({ titleId: schema.plays.titleId, count: sql<number>`count(*)::int`, last: sql<Date>`max(${schema.plays.playedAt})` })
+            .from(schema.plays)
+            .where(eq(schema.plays.householdId, viewer.householdId))
+            .groupBy(schema.plays.titleId),
+    ]);
+    return { copies: copies as ShelfCopy[], services, plays: new Map(plays.map((p) => [p.titleId, p])) };
+}
+
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+
+export async function serviceChoices(viewer: Viewer) {
+    return db
+        .select({
+            id: schema.providers.id,
+            source: schema.providers.source,
+            name: schema.providers.name,
+            logoUrl: schema.providers.logoUrl,
+            mine: sql<boolean>`${schema.householdServices.providerId} is not null`,
+        })
+        .from(schema.providers)
+        .leftJoin(
+            schema.householdServices,
+            and(eq(schema.householdServices.providerId, schema.providers.id), eq(schema.householdServices.householdId, viewer.householdId)),
+        )
+        .orderBy(schema.providers.name);
+}
+
+// ---------------------------------------------------------------------------
+// Discover
+// ---------------------------------------------------------------------------
+
+/** For search results: which of them already have a title row, and the viewer's status on each. */
+export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: "tmdb" | "igdb" | "bgg"; sourceId: string }[]) {
+    const out = new Map<string, { id: string; status: Status | null; tracked: boolean; where: Where }>();
+    if (keys.length === 0) return out;
+    const rows = await db
+        .select({
+            id: schema.titles.id,
+            kind: schema.titles.kind,
+            source: schema.titles.source,
+            sourceId: schema.titles.sourceId,
+            status: schema.entries.status,
+            entryId: schema.entries.id,
+        })
+        .from(schema.titles)
+        .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.titles.id), eq(schema.entries.userId, viewer.id)))
+        .where(sql`(${schema.titles.source}::text, ${schema.titles.kind}::text, ${schema.titles.sourceId}) in ${sql.raw("(")}${sql.join(
+            keys.map((k) => sql`(${k.source}, ${k.kind}, ${k.sourceId})`),
+            sql`, `,
+        )}${sql.raw(")")}`);
+    const where = await whereFor(viewer, rows.map((r) => r.id));
+    for (const r of rows) {
+        out.set(`${r.source}:${r.kind}:${r.sourceId}`, { id: r.id, status: r.status, tracked: r.entryId !== null, where: where.get(r.id) ?? EMPTY });
+    }
+    return out;
+}

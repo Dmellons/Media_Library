@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Scanner } from "@/components/scanner";
+import { PageTitle } from "@/components/ui";
+import { requireUser } from "@/lib/auth";
+
+export const metadata: Metadata = { title: "Scan" };
+
+export default async function Scan() {
+  await requireUser();
+  return (
+    <div className="flex max-w-xl flex-col gap-5">
+      <div className="flex items-end justify-between gap-4">
+        <PageTitle sub="Blu-rays, DVDs, game discs and board games.">Scan</PageTitle>
+        <Link href="/shelf" className="inline-flex min-h-11 items-center text-muted underline">
+          Done
+        </Link>
+      </div>
+      <Scanner />
+    </div>
+  );
+}

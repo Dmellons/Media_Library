@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Poster } from "@/components/poster";
-import { BUTTON_PRIMARY, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
+import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { FORMAT_LABELS, STATUS_LABELS, metaLine, runtimeLabel } from "@/lib/labels";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
@@ -65,9 +65,14 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <PageTitle sub={`What the household owns.${others.length ? ` Shared with ${others.join(" and ")}.` : ""}`}>Shelf</PageTitle>
-        <Link href="/discover" className={BUTTON_PRIMARY}>
-          Add something you own
-        </Link>
+        <div className="flex gap-2">
+          <Link href="/shelf/scan" className={`${BUTTON_PRIMARY} flex-1 md:flex-none`}>
+            Scan a barcode
+          </Link>
+          <Link href="/discover" className={`${BUTTON_QUIET} flex-1 md:flex-none`}>
+            Search instead
+          </Link>
+        </div>
       </div>
 
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -116,16 +121,17 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
           {show === "board"
             ? groups.board.length
               ? "No board game on the shelf fits that many players."
-              : "No board games yet. They arrive once BoardGameGeek is connected."
-            : "Nothing here yet. Search for a title, open it, and choose “Add a copy”."}
+              : "No board games yet. Scan one to add it."
+            : "Nothing here yet. Scan a barcode, or search for a title and choose “Add a copy”."}
         </Empty>
       ) : (
         <ul className="grid gap-2.5 md:grid-cols-2 lg:grid-cols-3">
           {rows.map(({ first: c, formats }) => {
             const name = c.name ?? c.label ?? "Unidentified";
             const played = c.titleId ? plays.get(c.titleId) : undefined;
-            const note =
-              show === "board"
+            const note = !c.titleId
+              ? "Not matched to a title yet"
+              : show === "board"
                 ? [
                     c.details?.minPlayers ? `${c.details.minPlayers}${c.details.maxPlayers && c.details.maxPlayers !== c.details.minPlayers ? `–${c.details.maxPlayers}` : ""} players` : null,
                     runtimeLabel(c.runtimeMinutes),
@@ -135,9 +141,7 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
                     .join(" · ")
                 : c.myStatus
                   ? STATUS_LABELS[c.myStatus]
-                  : c.kind
-                    ? metaLine({ kind: c.kind, year: c.year, runtimeMinutes: c.runtimeMinutes, details: c.details })
-                    : "Not matched to a title yet";
+                  : metaLine({ kind: c.kind!, year: c.year, runtimeMinutes: c.runtimeMinutes, details: c.details });
             const body = (
               <>
                 <Poster name={name} url={c.posterUrl} sizes="36px" className="w-9" />
@@ -168,7 +172,6 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
         </ul>
       )}
 
-      <p className="text-[13px] text-muted">Barcode scanning for discs and board games is the next thing to be built here.</p>
     </div>
   );
 }

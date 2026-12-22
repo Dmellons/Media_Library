@@ -8,7 +8,7 @@ import { BUTTON_QUIET, CARD, Chip, ChipRow, Empty } from "@/components/ui";
 import type { Episode } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
-import { dateLabel, hasAired, runtimeLabel } from "@/lib/labels";
+import { actorSearchUrl, dateLabel, hasAired, runtimeLabel } from "@/lib/labels";
 import { canTrack, hasWatched } from "@/lib/progress";
 import { getTitle, showPosition, titleSeasons } from "@/lib/queries";
 
@@ -112,9 +112,23 @@ function EpisodeRow({ episode: e, titleId, season, watched, trackable }: { episo
         <dl className="flex flex-col gap-1 text-[13px]">
           <Credit label="Directed by" names={e.directors} />
           <Credit label="Written by" names={e.writers} />
-          <Credit label="Guests" names={e.guests?.map((g) => (g.role ? `${g.name} (${g.role})` : g.name))} />
           <Credit label="TMDB score" names={e.score && [`${e.score.value} / 10`]} />
         </dl>
+        {e.guests && (
+          <div className="text-[13px]">
+            <h3 className="text-muted">Guests</h3>
+            <ul className="flex flex-wrap gap-x-5">
+              {e.guests.map((g, i) => (
+                <li key={i}>
+                  <a href={actorSearchUrl(g.name)} target="_blank" rel="noreferrer" title={`Look up ${g.name} on Google`} className="inline-flex min-h-11 items-center gap-1">
+                    <span className="underline decoration-line-strong underline-offset-2">{g.name}</span>
+                    {g.role && <span className="text-muted">({g.role})</span>}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {trackable && (
           <form action={watchedThrough}>
             <input type="hidden" name="titleId" value={titleId} />

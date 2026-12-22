@@ -10,8 +10,10 @@ import "server-only";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
-import type { SeasonSummary } from "./about";
+import { isComplete, type SeasonSummary } from "./about";
 import { gameDetails } from "./igdb";
+import type { Kind } from "./labels";
+import { rottenTomatoes } from "./omdb";
 import { tmdbDetails, tmdbEpisodes, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
 
 export type TitleKey = { kind: "movie" | "tv" | "video_game"; source: "tmdb" | "igdb"; sourceId: string };
@@ -214,6 +216,11 @@ export async function refreshTitle(titleId: string): Promise<void> {
 
     if (title.source === "tmdb" && (title.kind === "movie" || title.kind === "tv")) {
         const d = await tmdbDetails(title.kind, title.sourceId, regions);
+        // A score that cannot be read keeps its last value and is tried again tomorrow.
+        const score = await rottenTomatoes(d.about.imdbId).catch((error) => {
+            console.error(`Could not read the Rotten Tomatoes score of title ${titleId}:`, error);
+            return title.about?.rottenTomatoes ?? null;
+        });
         await db
             .update(schema.titles)
             .set({
@@ -226,7 +233,7 @@ export async function refreshTitle(titleId: string): Promise<void> {
                 genres: d.genres,
                 runtimeMinutes: d.runtimeMinutes,
                 details: { ...title.details, ...d.details },
-                about: d.about,
+                about: { ...d.about, rottenTomatoes: score },
                 refreshedAt: new Date(),
             })
             .where(eq(schema.titles.id, titleId));
@@ -259,11 +266,12 @@ const isStale = (readAt: Date | null) => !readAt || Date.now() - readAt.getTime(
 
 /**
  * Refreshes a title if its data is old, without ever failing the page that
- * asked. A title last read before the full page existed has no `about`, and is
- * read again whatever its age.
+ * asked. A title saved before its page showed something it now does is read
+ * again whatever its age.
  */
-export async function refreshIfStale(title: { id: string; refreshedAt: Date | null; about: schema.TitleAbout | null }): Promise<boolean> {
-    if (title.about && !isStale(title.refreshedAt)) return false;
+export async function refreshIfStale(title: { id: string; kind: Kind; refreshedAt: Date | null; about: schema.TitleAbout | null }): Promise<boolean> {
+    const onScreen = title.kind === "movie" || title.kind === "tv";
+    if (isComplete(title.about, onScreen, Boolean(process.env.OMDB_API_KEY)) && !isStale(title.refreshedAt)) return false;
     try {
         await refreshTitle(title.id);
         return true;
@@ -300,7 +308,7 @@ export async function ensureTitle(key: TitleKey, fallbackName = "Untitled"): Pro
     if (existing) return existing.id;
 
     await db.insert(schema.titles).values({ ...key, name: fallbackName }).onConflictDoNothing();
-    const [created] = await db.select({ id: schema.titles.id, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
+    const [created] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
     // If the source cannot be reached the row keeps the name it was added
     // under, and fills in the next time it is opened or the daily job runs.
     await refreshIfStale(created);

@@ -6,7 +6,7 @@ import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { ensureGameSubscriptions } from "@/lib/catalog";
-import { getHousehold, serviceChoices } from "@/lib/queries";
+import { getHousehold, PLEX_SERVICE, serviceChoices } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -46,7 +46,19 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <section className="flex flex-col gap-3">
         <SectionTitle>Your services</SectionTitle>
         <p className="text-muted">The subscriptions {household.name} pays for. Tonight and every “where to watch” line use this list.</p>
-        {mine.length === 0 ? <p className={`${CARD} px-4 py-3 text-ink-soft`}>None chosen yet.</p> : <div className="flex flex-wrap gap-2">{mine.map((c) => toggle(c, false))}</div>}
+        {mine.length === 0 && !household.hasPlex ? (
+          <p className={`${CARD} px-4 py-3 text-ink-soft`}>None chosen yet.</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {household.hasPlex && (
+              <span className="inline-flex min-h-11 items-center gap-2 rounded-full border border-accent bg-accent py-1 pr-4 pl-1.5 font-medium text-on-accent">
+                <ServiceLogo name={PLEX_SERVICE.name} logoUrl={PLEX_SERVICE.logoUrl} size={30} />
+                {PLEX_SERVICE.name}
+              </span>
+            )}
+            {mine.map((c) => toggle(c, false))}
+          </div>
+        )}
 
         {games.length > 0 && (
           <>

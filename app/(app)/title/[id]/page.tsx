@@ -114,14 +114,10 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
       <div className={`${CARD} flex flex-col gap-4 p-4`}>
         {isGame ? [owned, included] : [included, owned]}
 
-        {!isGame && (household.hasPlex || where.onPlex || user.canRequestPlex) && (
+        {!isGame && !where.onPlex && (household.hasPlex || user.canRequestPlex) && (
           <div className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">Plex</h3>
-            {where.onPlex ? (
-              <div>
-                <Tag tone="plex">On Plex</Tag>
-              </div>
-            ) : request?.status === "open" ? (
+            {request?.status === "open" ? (
               <p className="text-ink-soft">Requested. It will show here once it is added.</p>
             ) : user.canRequestPlex ? (
               <form action={requestOnPlex}>

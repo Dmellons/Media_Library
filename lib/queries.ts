@@ -46,9 +46,14 @@ export type Where = { services: ServiceBadge[]; copies: CopyBadge[]; onPlex: boo
 const EMPTY: Where = { services: [], copies: [], onPlex: false };
 const SUBSCRIPTION_TYPES = new Set(["stream", "free", "ads", "included"]);
 
-/** Services that come with a subscription (not rent or buy), the household's own first. */
-export const subscriptionServices = (where: Where) =>
-    dedupeServices(where.services.filter((s) => SUBSCRIPTION_TYPES.has(s.type))).sort((a, b) => Number(b.mine) - Number(a.mine));
+/** The household's own Plex server, listed beside the streaming services for the titles on it. */
+export const PLEX_SERVICE: ServiceBadge = { providerId: "plex", name: "Plex", logoUrl: "/logos/plex.svg", type: "stream", mine: true };
+
+/** Plex, then services that come with a subscription (not rent or buy), the household's own first. */
+export const subscriptionServices = (where: Where) => [
+    ...(where.onPlex ? [PLEX_SERVICE] : []),
+    ...dedupeServices(where.services.filter((s) => SUBSCRIPTION_TYPES.has(s.type))).sort((a, b) => Number(b.mine) - Number(a.mine)),
+];
 
 function dedupeServices(services: ServiceBadge[]): ServiceBadge[] {
     return [...new Map(services.map((s) => [s.providerId, s])).values()];
@@ -65,7 +70,6 @@ export function whereLine(where: Where): string {
     const digital = where.copies.filter((c) => c.medium === "digital");
     if (physical.length) parts.push(`On your shelf · ${[...new Set(physical.map(copyLabel))].join(", ")}`);
     if (digital.length) parts.push(`Owned on ${[...new Set(digital.map(copyLabel))].join(", ")}`);
-    if (where.onPlex) parts.push("Plex");
     const mine = subscriptionServices(where).filter((s) => s.mine).map((s) => s.name);
     if (mine.length) parts.push(parts.length ? `also on ${mine.join(", ")}` : mine.join(", "));
     return parts.join(" · ");

@@ -15,11 +15,11 @@
 import { createServer } from "node:http";
 
 const provider = (id, name) => ({ provider_id: id, provider_name: name, logo_path: null, display_priorities: { US: id } });
-const PROVIDERS = [provider(8, "Netflix"), provider(1899, "Max"), provider(15, "Hulu"), provider(337, "Disney Plus"), provider(2, "Apple TV"), provider(9, "Amazon Prime Video")];
+const PROVIDERS = [provider(8, "Netflix"), provider(1899, "Max"), provider(15, "Hulu"), provider(337, "Disney Plus"), provider(2, "Apple TV"), provider(9, "Amazon Prime Video"), provider(538, "Plex")];
 const TITLES = {
     "movie/603": { title: "The Matrix", release_date: "1999-03-31", runtime: 136, flatrate: [1899] },
     "movie/604": { title: "The Matrix Reloaded", release_date: "2003-05-15", runtime: 138, flatrate: [8, 1899], rent: [2] },
-    "movie/624860": { title: "The Matrix Resurrections", release_date: "2021-12-16", runtime: 148, flatrate: [15] },
+    "movie/624860": { title: "The Matrix Resurrections", release_date: "2021-12-16", runtime: 148, flatrate: [15, 538] },
     "tv/1396": { name: "Breaking Bad", first_air_date: "2008-01-20", number_of_seasons: 2, number_of_episodes: 20, seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 1, episode_count: 7 }, { season_number: 2, episode_count: 13 }], episode_run_time: [47], status: "Ended", flatrate: [8] },
 };
 TITLES["movie/693134"] = { title: "Dune: Part Two", release_date: "2024-02-27", runtime: 166, flatrate: [1899] };

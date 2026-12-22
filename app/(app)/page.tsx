@@ -13,7 +13,6 @@ function WhereTag({ where }: { where: Where }) {
   const physical = where.copies.find((c) => c.medium === "physical");
   if (physical) return <Tag>On your shelf · {copyLabel(physical)}</Tag>;
   const mine = subscriptionServices(where).find((s) => s.mine);
-  if (where.onPlex) return <Tag tone="plex">Plex</Tag>;
   if (mine)
     return (
       <span className="inline-flex items-center gap-2 text-[13px] font-semibold">
@@ -105,7 +104,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
           {next.length === 0 && <p className="text-muted">Nothing in progress. Start something and it stays here until you finish it.</p>}
           <ul className="flex flex-col gap-3">
             {next.map((u) => {
-              const service = subscriptionServices(u.where).find((s) => s.mine)?.name ?? (u.where.onPlex ? "Plex" : null);
+              const service = subscriptionServices(u.where).find((s) => s.mine)?.name;
               const line =
                 u.kind !== "tv"
                   ? "In progress"

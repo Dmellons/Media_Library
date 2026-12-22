@@ -1,18 +1,37 @@
 import Image from "next/image";
 import Link from "next/link";
-import { BottomNav, TopNav } from "@/components/nav";
+import { BackButton, BottomNav, TopNav } from "@/components/nav";
+import { Sheet } from "@/components/sheet";
 import { requireUser } from "@/lib/auth";
 import { firstName, getHousehold } from "@/lib/queries";
 
+const MENU_ROW = "flex min-h-14 flex-col justify-center rounded-lg";
+
 // The frame around every signed-in screen: a header, the four tabs, and room
-// at the bottom of a phone screen for the tab bar.
+// at the bottom of a phone screen for the tab bar. On a phone the header stays
+// in view, and the avatar opens a menu of the screens that are not tabs; on a
+// wider screen it goes straight to settings.
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
   const household = await getHousehold(user.householdId);
+  const avatar = user.avatarUrl ? (
+    <Image src={user.avatarUrl} alt="" width={36} height={36} className="rounded-full" />
+  ) : (
+    <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-raised font-semibold text-ink">
+      {firstName(user.name).slice(0, 1).toUpperCase()}
+    </span>
+  );
+  const menu = [
+    { href: "/shelf/scan", label: "Scan a barcode", about: "Add a Blu-ray, a game disc or a board game" },
+    { href: "/shelf/import", label: "Import games", about: "Steam, PlayStation, Xbox or a list of discs" },
+    { href: "/settings", label: "Settings", about: "Your streaming services and household" },
+    ...(user.role === "admin" ? [{ href: "/settings/plex", label: "Plex", about: "Sync the server and see requests" }] : []),
+  ];
 
   return (
     <>
-      <header className="flex items-center gap-x-7 gap-y-3 border-b border-line px-4 py-2 md:px-8 md:py-3">
+      <header className="sticky top-0 z-20 flex items-center gap-x-1 gap-y-3 border-b border-line bg-ground px-4 py-2 md:static md:gap-x-7 md:px-8 md:py-3">
+        <BackButton />
         <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl font-bold">
           Media Library
         </Link>
@@ -20,19 +39,42 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <Link
           href="/settings"
           aria-label={`Settings for ${household.name}`}
-          className="ml-auto inline-flex min-h-11 items-center gap-3 rounded-lg text-sm text-muted"
+          className="ml-auto hidden min-h-11 items-center gap-3 rounded-lg text-sm text-muted md:inline-flex"
         >
-          <span className="hidden md:inline">
-            {household.name} · {firstName(user.name)}
-          </span>
-          {user.avatarUrl ? (
-            <Image src={user.avatarUrl} alt="" width={36} height={36} className="rounded-full" />
-          ) : (
-            <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-full bg-raised font-semibold text-ink">
-              {firstName(user.name).slice(0, 1).toUpperCase()}
-            </span>
-          )}
+          {household.name} · {firstName(user.name)}
+          {avatar}
         </Link>
+        <div className="ml-auto md:hidden">
+          <Sheet
+            label={
+              <>
+                {avatar}
+                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </>
+            }
+            title={household.name}
+            buttonLabel="Menu"
+            buttonClassName="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-muted"
+          >
+            <nav aria-label="More">
+              <ul className="flex flex-col divide-y divide-line">
+                {menu.map((item) => (
+                  <li key={item.href}>
+                    <Link href={item.href} className={MENU_ROW}>
+                      <span className="font-semibold">{item.label}</span>
+                      <span className="text-[13px] text-muted">{item.about}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <form action="/api/auth/signout" method="post" className="border-t border-line pt-2">
+              <button className="min-h-11 w-full rounded-lg text-left text-muted">Sign out</button>
+            </form>
+          </Sheet>
+        </div>
       </header>
       <main className="mx-auto w-full max-w-[1180px] flex-1 px-4 pt-5 pb-28 md:p-8">{children}</main>
       <BottomNav />

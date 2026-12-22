@@ -39,7 +39,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
           Search movies, shows and video games
         </label>
         <div className="flex gap-2">
-          <input id="q" type="search" name="q" defaultValue={q} enterKeyHint="search" className={`${FIELD} min-h-[52px] text-[17px]`} />
+          <input key={q} id="q" type="search" name="q" defaultValue={q} enterKeyHint="search" className={`${FIELD} min-h-[52px] text-[17px]`} />
           <button className={`${BUTTON_PRIMARY} min-h-[52px] shrink-0`}>Search</button>
         </div>
       </form>

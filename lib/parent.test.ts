@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parentOf } from "./parent";
+
+test("the tabs have nothing above them", () => {
+    for (const tab of ["/", "/library", "/shelf", "/discover"]) assert.equal(parentOf(tab), null);
+});
+
+test("every other screen leads to the one above it", () => {
+    assert.equal(parentOf("/title/abc/season/2"), "/title/abc");
+    assert.equal(parentOf("/title/abc"), "/library");
+    assert.equal(parentOf("/shelf/scan"), "/shelf");
+    assert.equal(parentOf("/settings/plex"), "/settings");
+    assert.equal(parentOf("/settings"), "/");
+});

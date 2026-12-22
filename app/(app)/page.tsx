@@ -98,7 +98,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
         </ul>
       )}
 
-      <div className="grid gap-8 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-8 md:grid-cols-2">
         <section className="flex flex-col gap-3">
           <SectionTitle>Up next</SectionTitle>
           {next.length === 0 && <p className="text-muted">Nothing in progress. Start something and it stays here until you finish it.</p>}

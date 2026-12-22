@@ -8,26 +8,31 @@ export function Sheet({
   label,
   title,
   buttonClassName,
+  buttonLabel,
   children,
 }: {
   /** The words on the button that opens the sheet. */
   label: React.ReactNode;
   title: string;
   buttonClassName: string;
+  /** What a screen reader calls the button, when its words are not enough. */
+  buttonLabel?: string;
   children: React.ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <button type="button" className={buttonClassName} onClick={() => ref.current?.showModal()}>
+      <button type="button" aria-label={buttonLabel} aria-haspopup="dialog" className={buttonClassName} onClick={() => ref.current?.showModal()}>
         {label}
       </button>
       <dialog
         ref={ref}
         aria-label={title}
-        // A press on the backdrop lands on the dialog itself; one inside lands on a child.
+        // A press on the backdrop lands on the dialog itself; one inside lands on
+        // a child. Following a link closes the sheet too, because the layout, and
+        // any sheet in it, stays on screen when the page changes.
         onClick={(event) => {
-          if (event.target === ref.current) ref.current?.close();
+          if (event.target === ref.current || (event.target as Element).closest("a[href]")) ref.current?.close();
         }}
         // Close once a form inside has been sent.
         onSubmit={() => setTimeout(() => ref.current?.close(), 0)}

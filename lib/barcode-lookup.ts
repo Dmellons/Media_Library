@@ -8,9 +8,9 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
-import { readProduct, type Format, type KindHint } from "./barcode";
+import { readConsole, readProduct, type Format, type KindHint } from "./barcode";
 import { searchGames } from "./igdb";
-import type { Kind } from "./labels";
+import { copyLabel, platformFor, type Kind } from "./labels";
 import { searchTmdb } from "./tmdb";
 
 /** UPCitemdb's free tier: no key, 100 lookups a day. UPCITEMDB_BASE_URL exists for tests. */
@@ -35,12 +35,14 @@ export type ScanResult = {
     lookupFailed: boolean;
     kind: KindHint;
     format: Format | null;
+    /** The console, for a game disc or cartridge whose product name says. */
+    platform: string | null;
     query: string;
     /** Titles someone has confirmed for this code. Usually one; a box set has several. */
     confirmed: Candidate[];
     /** Search results for the product name, when nothing is confirmed yet. */
     candidates: Candidate[];
-    /** Formats of copies with this code the household already has. */
+    /** What the copies with this code that the household already has are called. */
     alreadyOwned: string[];
 };
 
@@ -106,7 +108,7 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
             .innerJoin(schema.titles, eq(schema.titles.id, schema.barcodeTitles.titleId))
             .where(eq(schema.barcodeTitles.code, code)),
         db
-            .select({ format: schema.copies.format })
+            .select({ format: schema.copies.format, platform: schema.copies.platform })
             .from(schema.copies)
             .where(and(eq(schema.copies.householdId, user.householdId), eq(schema.copies.barcode, code))),
         db.select().from(schema.barcodes).where(eq(schema.barcodes.code, code)).limit(1),
@@ -141,9 +143,10 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
         lookupFailed,
         kind,
         format,
+        platform: format && rawTitle ? platformFor(format, readConsole(`${rawTitle} ${category}`)) : null,
         query: read.query,
         confirmed,
         candidates: confirmed.length ? [] : await candidatesFor(read.query, kind),
-        alreadyOwned: owned.map((o) => o.format),
+        alreadyOwned: owned.map(copyLabel),
     };
 }

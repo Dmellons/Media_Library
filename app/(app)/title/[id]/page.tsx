@@ -9,9 +9,9 @@ import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, SectionTitle, ServiceBadges, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
-import { FORMATS_BY_KIND, FORMAT_LABELS, STATUSES, STATUS_LABELS, dateLabel, metaLine } from "@/lib/labels";
+import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, metaLine } from "@/lib/labels";
 import { showProgress } from "@/lib/progress";
-import { firstName, getHousehold, getTitle, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
+import { firstName, getHousehold, getTitle, hasPsPlus, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
 
 export async function generateMetadata({ params }: PageProps<"/title/[id]">): Promise<Metadata> {
   const title = await getTitle((await params).id);
@@ -25,10 +25,11 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   // Bring in anything the source has changed since yesterday before showing it.
   if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
 
-  const [{ entry, others, where, request }, household, seasons] = await Promise.all([
+  const [{ entry, others, where, request }, household, seasons, psPlus] = await Promise.all([
     titlePage(user, title.id),
     getHousehold(user.householdId),
     title.kind === "tv" ? titleSeasons(title.id) : [],
+    title.kind === "video_game" && hasPsPlus(user),
   ]);
   const about = title.about ?? {};
   const services = subscriptionServices(where);
@@ -40,6 +41,101 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   const nextEpisode = next && (await seasonWithEpisodes(title, next.season))?.episodes.find((e) => e.number === next.episode);
   const makers = title.kind === "video_game" ? about.developers : (about.crew?.[0]?.names ?? about.networks);
   const hidden = <input type="hidden" name="titleId" value={title.id} />;
+
+  const included = title.kind !== "board_game" && (
+    <div key="included" className="flex flex-col gap-1.5">
+      <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</h3>
+      {services.length ? (
+        <ServiceBadges services={services} names />
+      ) : (
+        <p className="text-ink-soft">
+          {isGame ? "Not on Game Pass right now." : `Not on a streaming service in ${household.region} right now.`}
+        </p>
+      )}
+      {title.kind === "video_game" && psPlus && <p className="text-[13px] text-muted">PS Plus games can&apos;t be checked yet.</p>}
+      {services.length > 0 && !services.some((s) => s.mine) && (
+        <p className="text-[13px] text-muted">
+          None of these are among{" "}
+          <Link href="/settings" className="underline">
+            your services
+          </Link>
+          .
+        </p>
+      )}
+      {paid.length > 0 && <p className="text-[13px] text-muted">Rent or buy: {paid.slice(0, 5).map((s) => s.name).join(", ")}</p>}
+    </div>
+  );
+  const owned = (
+    <div key="owned" className="flex flex-col gap-2">
+      <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">Owned</h3>
+      {where.copies.length === 0 && <p className="text-ink-soft">{isGame ? "No copy recorded." : "Not on your shelf."}</p>}
+      {where.copies.length > 0 && (
+        <ul className="flex flex-col gap-2">
+          {where.copies.map((c) => (
+            <li key={c.id} className="flex items-center gap-3">
+              <Tag>{copyLabel(c)}</Tag>
+              <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{[isGame && c.medium === "digital" && c.format !== "digital_other" ? "Digital" : null, c.edition].filter(Boolean).join(" · ")}</span>
+              <form action={removeCopy}>
+                <input type="hidden" name="copyId" value={c.id} />
+                <Submit aria-label={`Remove the ${copyLabel(c)} copy`} className="min-h-11 px-2 text-[13px] text-muted underline">
+                  Remove
+                </Submit>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Sheet label="Add a copy" title={`Add a copy of ${title.name}`} buttonClassName={`${BUTTON_QUIET} self-start`}>
+        <form action={addCopy} className="flex flex-col gap-4">
+          {hidden}
+          <fieldset className="flex flex-wrap gap-2">
+            <legend className="mb-2 text-[13px] text-muted">Format</legend>
+            {copyChoices(title.kind).map(({ value, label }, i) => (
+              <label key={value} className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 has-checked:border-accent has-checked:bg-accent has-checked:text-on-accent">
+                <input type="radio" name="format" value={value} defaultChecked={i === 0} className="sr-only" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <label className="flex flex-col gap-1 text-[13px] text-muted">
+            Edition (optional)
+            <input name="edition" placeholder="Steelbook, Director's cut…" className={FIELD} />
+          </label>
+          <Submit className={BUTTON_PRIMARY}>Add to shelf</Submit>
+          <p className="text-[13px] text-muted">Copies belong to {household.name}, so everyone in it sees them.</p>
+        </form>
+      </Sheet>
+    </div>
+  );
+  // A game leads with where the household owns it; a film or show with where it is streaming.
+  const whereSection = (
+    <section className="flex flex-col gap-3">
+      <SectionTitle>{isGame ? "Where to play" : "Where to watch"}</SectionTitle>
+      <div className={`${CARD} flex flex-col gap-4 p-4`}>
+        {isGame ? [owned, included] : [included, owned]}
+
+        {!isGame && (household.hasPlex || where.onPlex || user.canRequestPlex) && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">Plex</h3>
+            {where.onPlex ? (
+              <div>
+                <Tag tone="plex">On Plex</Tag>
+              </div>
+            ) : request?.status === "open" ? (
+              <p className="text-ink-soft">Requested. It will show here once it is added.</p>
+            ) : user.canRequestPlex ? (
+              <form action={requestOnPlex}>
+                {hidden}
+                <Submit className={BUTTON_QUIET}>Request on Plex</Submit>
+              </form>
+            ) : (
+              <p className="text-ink-soft">Not on Plex.</p>
+            )}
+          </div>
+        )}
+      </div>
+    </section>
+  );
 
   return (
     <article className="flex flex-col gap-7">
@@ -66,6 +162,8 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
           {title.overview && <p className="mt-2 hidden max-w-prose text-ink-soft md:block">{title.overview}</p>}
         </div>
       </header>
+
+      {isGame && whereSection}
 
       <section aria-label="Your status" className="flex flex-col gap-3">
         <form action={setStatus} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
@@ -188,94 +286,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </section>
       )}
 
-      <section className="flex flex-col gap-3">
-        <SectionTitle>{isGame ? "Where to play" : "Where to watch"}</SectionTitle>
-        <div className={`${CARD} flex flex-col gap-4 p-4`}>
-          {title.kind !== "board_game" && (
-            <div className="flex flex-col gap-1.5">
-              <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</h3>
-              {services.length ? (
-                <ServiceBadges services={services} names />
-              ) : (
-                <p className="text-ink-soft">
-                  {isGame ? "Not on Game Pass right now." : `Not on a streaming service in ${household.region} right now.`}
-                </p>
-              )}
-              {services.length > 0 && !services.some((s) => s.mine) && (
-                <p className="text-[13px] text-muted">
-                  None of these are among{" "}
-                  <Link href="/settings" className="underline">
-                    your services
-                  </Link>
-                  .
-                </p>
-              )}
-              {paid.length > 0 && <p className="text-[13px] text-muted">Rent or buy: {paid.slice(0, 5).map((s) => s.name).join(", ")}</p>}
-            </div>
-          )}
-
-          <div className="flex flex-col gap-2">
-            <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">Owned</h3>
-            {where.copies.length === 0 && <p className="text-ink-soft">Not on your shelf.</p>}
-            {where.copies.length > 0 && (
-              <ul className="flex flex-col gap-2">
-                {where.copies.map((c) => (
-                  <li key={c.id} className="flex items-center gap-3">
-                    <Tag>{FORMAT_LABELS[c.format] ?? c.format}</Tag>
-                    <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{c.edition}</span>
-                    <form action={removeCopy}>
-                      <input type="hidden" name="copyId" value={c.id} />
-                      <Submit aria-label={`Remove the ${FORMAT_LABELS[c.format] ?? c.format} copy`} className="min-h-11 px-2 text-[13px] text-muted underline">
-                        Remove
-                      </Submit>
-                    </form>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <Sheet label="Add a copy" title={`Add a copy of ${title.name}`} buttonClassName={`${BUTTON_QUIET} self-start`}>
-              <form action={addCopy} className="flex flex-col gap-4">
-                {hidden}
-                <fieldset className="flex flex-wrap gap-2">
-                  <legend className="mb-2 text-[13px] text-muted">Format</legend>
-                  {FORMATS_BY_KIND[title.kind].map((f, i) => (
-                    <label key={f} className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4 has-checked:border-accent has-checked:bg-accent has-checked:text-on-accent">
-                      <input type="radio" name="format" value={f} defaultChecked={i === 0} className="sr-only" />
-                      {FORMAT_LABELS[f]}
-                    </label>
-                  ))}
-                </fieldset>
-                <label className="flex flex-col gap-1 text-[13px] text-muted">
-                  Edition (optional)
-                  <input name="edition" placeholder="Steelbook, Director's cut…" className={FIELD} />
-                </label>
-                <Submit className={BUTTON_PRIMARY}>Add to shelf</Submit>
-                <p className="text-[13px] text-muted">Copies belong to {household.name}, so everyone in it sees them.</p>
-              </form>
-            </Sheet>
-          </div>
-
-          {!isGame && (household.hasPlex || where.onPlex || user.canRequestPlex) && (
-            <div className="flex flex-col gap-2">
-              <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">Plex</h3>
-              {where.onPlex ? (
-                <div>
-                  <Tag tone="plex">On Plex</Tag>
-                </div>
-              ) : request?.status === "open" ? (
-                <p className="text-ink-soft">Requested. It will show here once it is added.</p>
-              ) : user.canRequestPlex ? (
-                <form action={requestOnPlex}>
-                  {hidden}
-                  <Submit className={BUTTON_QUIET}>Request on Plex</Submit>
-                </form>
-              ) : (
-                <p className="text-ink-soft">Not on Plex.</p>
-              )}
-            </div>
-          )}
-        </div>
-      </section>
+      {!isGame && whereSection}
 
       {(title.overview || about.storyline) && (
         // A wide screen has the synopsis in the header, so there this holds only what is left.

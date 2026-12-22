@@ -8,7 +8,7 @@ import { requireUser } from "@/lib/auth";
 import { normalizeBarcode, type KindHint } from "@/lib/barcode";
 import { candidatesFor, lookupBarcode, type Candidate, type ScanResult } from "@/lib/barcode-lookup";
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
-import { PHYSICAL_FORMATS } from "@/lib/labels";
+import { PHYSICAL_FORMATS, platformFor } from "@/lib/labels";
 import { getTitle } from "@/lib/queries";
 
 export async function scanLookup(raw: string): Promise<ScanResult | { error: string }> {
@@ -28,6 +28,7 @@ export async function scanSearch(query: string, kind: KindHint): Promise<Candida
 export type SaveScan = {
     code: string;
     format: string;
+    platform?: string | null;
     edition?: string;
     /** The chosen title: one already in the app, or a search result. Leave both out to save the copy unidentified. */
     titleId?: string;
@@ -66,6 +67,7 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
             label: titleId ? null : name,
             format,
             medium: PHYSICAL_FORMATS.has(format) ? "physical" : "digital",
+            platform: platformFor(format, input.platform),
             edition: String(input.edition ?? "").trim().slice(0, 200) || null,
             barcode: code,
             addedBy: user.id,

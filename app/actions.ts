@@ -10,7 +10,7 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
-import { PHYSICAL_FORMATS, STATUSES, type Status } from "@/lib/labels";
+import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
 import { advance, canTrack, showProgress } from "@/lib/progress";
 import { getHousehold, getTitle } from "@/lib/queries";
 
@@ -160,13 +160,16 @@ export async function removeEntry(form: FormData) {
 export async function addCopy(form: FormData) {
     const user = await requireUser();
     const title = await getTitle(text(form, "titleId"));
-    const format = text(form, "format") as (typeof schema.copyFormat.enumValues)[number];
+    // A game's disc or cartridge arrives with its console: "game_disc:PS5".
+    const [rawFormat, platform] = text(form, "format").split(":");
+    const format = rawFormat as (typeof schema.copyFormat.enumValues)[number];
     if (!title || !schema.copyFormat.enumValues.includes(format)) return;
     await db.insert(schema.copies).values({
         householdId: user.householdId,
         titleId: title.id,
         format,
         medium: PHYSICAL_FORMATS.has(format) ? "physical" : "digital",
+        platform: platformFor(format, platform),
         edition: text(form, "edition").slice(0, 200) || null,
         addedBy: user.id,
     });

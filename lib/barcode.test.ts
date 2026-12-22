@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeBarcode, readProduct } from "./barcode";
+import { normalizeBarcode, readConsole, readProduct } from "./barcode";
 
 test("UPC-A becomes the equal EAN-13", () => {
     assert.equal(normalizeBarcode("883929543236"), "0883929543236");
@@ -38,4 +38,12 @@ test("a board game is recognised from its name or category", () => {
 
 test("a name with nothing to strip is kept", () => {
     assert.deepEqual(readProduct("Dune"), { query: "Dune", kind: "screen", format: null });
+});
+
+test("the console comes out of the product name", () => {
+    assert.equal(readConsole("Elden Ring - PlayStation 5"), "PS5");
+    assert.equal(readConsole("Halo Infinite - Xbox Series X & Xbox One"), "Xbox Series X");
+    assert.equal(readConsole("Mario Kart World for Nintendo Switch 2"), "Switch 2");
+    assert.equal(readConsole("Mario Kart 8 Deluxe for Nintendo Switch"), "Switch");
+    assert.equal(readConsole("The Matrix [Blu-ray]"), null);
 });

@@ -5,7 +5,7 @@ import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Empty, FIELD, PageTitle, ServiceBadges, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { FORMAT_LABELS, KIND_LABELS, STATUS_LABELS } from "@/lib/labels";
+import { KIND_LABELS, STATUS_LABELS, copyLabel } from "@/lib/labels";
 import { searchEverything, type SearchResult } from "@/lib/search";
 
 export const metadata: Metadata = { title: "Discover" };
@@ -49,7 +49,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
             {outcome.results.map((r) => {
               const isGame = r.kind === "video_game";
               const owned = [
-                ...new Set(r.copies.map((c) => FORMAT_LABELS[c.format] ?? c.format)),
+                ...new Set(r.copies.map(copyLabel)),
                 ...(r.onPlex ? ["Plex"] : []),
               ];
               return (

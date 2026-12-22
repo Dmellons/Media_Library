@@ -5,13 +5,13 @@ import { ServiceLogo } from "@/components/service-logo";
 import { Submit } from "@/components/submit";
 import { BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, SectionTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { FORMAT_LABELS, metaLine } from "@/lib/labels";
+import { copyLabel, metaLine } from "@/lib/labels";
 import { firstName, getHousehold, serviceChanges, subscriptionServices, tonightPicks, upNext, type Where } from "@/lib/queries";
 
 /** The one place a pick is best started from: a disc on the shelf, then Plex, then a service. */
 function WhereTag({ where }: { where: Where }) {
   const physical = where.copies.find((c) => c.medium === "physical");
-  if (physical) return <Tag>On your shelf · {FORMAT_LABELS[physical.format] ?? physical.format}</Tag>;
+  if (physical) return <Tag>On your shelf · {copyLabel(physical)}</Tag>;
   const mine = subscriptionServices(where).find((s) => s.mine);
   if (where.onPlex) return <Tag tone="plex">Plex</Tag>;
   if (mine)
@@ -22,7 +22,7 @@ function WhereTag({ where }: { where: Where }) {
       </span>
     );
   const digital = where.copies[0];
-  return digital ? <Tag>Owned on {FORMAT_LABELS[digital.format] ?? digital.format}</Tag> : null;
+  return digital ? <Tag>Owned on {copyLabel(digital)}</Tag> : null;
 }
 
 const DAY = 24 * 60 * 60 * 1000;

@@ -82,6 +82,11 @@ Done:
 - Pages call `requireUser()` themselves; the layout's check does not protect them.
 - Changes go through server actions in `app/actions.ts`; reads are in `lib/queries.ts`.
 
+- A game's title page leads with "Where to play": the household's copies, then
+  its game subscriptions. A disc or cartridge records its console
+  (`copies.platform`). Needs migration `0003_copy_platform`: run
+  `npm run db:migrate` before restarting on this code.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

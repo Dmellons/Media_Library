@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Poster } from "@/components/poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { FORMAT_LABELS, STATUS_LABELS, metaLine, runtimeLabel } from "@/lib/labels";
+import { STATUS_LABELS, copyLabel, metaLine, runtimeLabel } from "@/lib/labels";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Shelf" };
@@ -22,7 +22,7 @@ function byTitle(copies: ShelfCopy[]) {
   for (const c of copies) {
     const key = c.titleId ?? c.copyId;
     const group = groups.get(key) ?? { first: c, formats: [] };
-    const label = FORMAT_LABELS[c.format] ?? c.format;
+    const label = copyLabel(c);
     if (!group.formats.includes(label)) group.formats.push(label);
     groups.set(key, group);
   }

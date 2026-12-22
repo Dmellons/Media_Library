@@ -22,6 +22,13 @@
       "when": 1797957649895,
       "tag": "0002_title_about",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797960297056,
+      "tag": "0003_copy_platform",
+      "breakpoints": true
     }
   ]
 }

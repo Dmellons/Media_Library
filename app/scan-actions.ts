@@ -1,0 +1,89 @@
+"use server";
+// app/scan-actions.ts — the barcode scanner's calls to the server. Unlike the
+// form actions in app/actions.ts these return data to the scanner screen.
+import { eq, sql } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
+import { db, schema } from "@/db";
+import { requireUser } from "@/lib/auth";
+import { normalizeBarcode, type KindHint } from "@/lib/barcode";
+import { candidatesFor, lookupBarcode, type Candidate, type ScanResult } from "@/lib/barcode-lookup";
+import { ensureTitle, parseTitleKey } from "@/lib/catalog";
+import { PHYSICAL_FORMATS } from "@/lib/labels";
+import { getTitle } from "@/lib/queries";
+
+export async function scanLookup(raw: string): Promise<ScanResult | { error: string }> {
+    const user = await requireUser();
+    const code = normalizeBarcode(String(raw ?? ""));
+    if (!code) return { error: "That is not a barcode. Check the digits under the bars." };
+    return lookupBarcode(user, code);
+}
+
+export async function scanSearch(query: string, kind: KindHint): Promise<Candidate[]> {
+    await requireUser();
+    const q = String(query ?? "").trim().slice(0, 100);
+    const k: KindHint = kind === "video_game" || kind === "board_game" ? kind : "screen";
+    return q.length >= 2 ? candidatesFor(q, k === "board_game" ? "screen" : k) : [];
+}
+
+export type SaveScan = {
+    code: string;
+    format: string;
+    edition?: string;
+    /** The chosen title: one already in the app, or a search result. Leave both out to save the copy unidentified. */
+    titleId?: string;
+    candidate?: Pick<Candidate, "kind" | "source" | "sourceId" | "name">;
+    /** For an unidentified copy, the name to show for it. */
+    label?: string;
+};
+
+export async function saveScan(input: SaveScan): Promise<{ ok: true; name: string } | { error: string }> {
+    const user = await requireUser();
+    const code = normalizeBarcode(String(input.code ?? ""));
+    const format = String(input.format ?? "") as (typeof schema.copyFormat.enumValues)[number];
+    if (!code) return { error: "That is not a barcode." };
+    if (!schema.copyFormat.enumValues.includes(format)) return { error: "Choose a format." };
+
+    let titleId: string | null = null;
+    let name = String(input.label ?? "").trim().slice(0, 200);
+    if (input.titleId) {
+        const title = await getTitle(String(input.titleId));
+        if (!title) return { error: "That title no longer exists." };
+        titleId = title.id;
+        name = title.name;
+    } else if (input.candidate) {
+        const key = parseTitleKey(input.candidate.kind, input.candidate.source, input.candidate.sourceId);
+        if (!key) return { error: "That match could not be used." };
+        name = String(input.candidate.name ?? "").slice(0, 300) || "Untitled";
+        titleId = await ensureTitle(key, name);
+    } else if (!name) {
+        return { error: "Give it a name so you can find it on the shelf." };
+    }
+
+    await db.transaction(async (tx) => {
+        await tx.insert(schema.copies).values({
+            householdId: user.householdId,
+            titleId,
+            label: titleId ? null : name,
+            format,
+            medium: PHYSICAL_FORMATS.has(format) ? "physical" : "digital",
+            edition: String(input.edition ?? "").trim().slice(0, 200) || null,
+            barcode: code,
+            addedBy: user.id,
+        });
+        await tx.insert(schema.barcodes).values({ code, format }).onConflictDoUpdate({ target: schema.barcodes.code, set: { format } });
+        if (titleId) {
+            // Owning something puts it in the library, with no status until there is a plan for it.
+            await tx.insert(schema.entries).values({ userId: user.id, titleId }).onConflictDoNothing();
+            await tx
+                .insert(schema.barcodeTitles)
+                .values({ code, titleId })
+                .onConflictDoNothing();
+            await tx
+                .update(schema.barcodes)
+                .set({ confirmedByCount: sql`${schema.barcodes.confirmedByCount} + 1` })
+                .where(eq(schema.barcodes.code, code));
+        }
+    });
+    revalidatePath("/", "layout");
+    return { ok: true, name };
+}

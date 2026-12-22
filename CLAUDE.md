@@ -69,6 +69,9 @@ Done:
   cloud session against invented data (`scripts/dev-seed.ts`) and a stand-in
   TMDB (`scripts/fake-tmdb.mjs`). It has NOT yet run against the real TMDB,
   IGDB or Game Pass catalogue, or against the migrated data.
+- Barcode scanning at `/shelf/scan` (`components/scanner.tsx`, `lib/barcode*.ts`,
+  `app/scan-actions.ts`); lookups go to UPCitemdb's free tier. Tested with a fake
+  camera and a stand-in lookup (`UPCITEMDB_BASE_URL`), not yet on a real phone.
 - Pages call `requireUser()` themselves; the layout's check does not protect them.
 - Changes go through server actions in `app/actions.ts`; reads are in `lib/queries.ts`.
 

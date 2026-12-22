@@ -26,12 +26,17 @@ Decisions made while building, easy to change:
 - Adding a copy puts the title in the adder's library with no status.
 - A title's first read records no "added" changes, so alerts start from real differences.
 
-## Round 2: next
+## Round 2
 
-1. **Barcode scanning.** Camera scan (needs a scanning library, since iPhones lack
-   the browser's built-in detector), lookup, confirm the match, remember the
-   barcode, keep scanning. The old app used UPCitemdb's free trial lookup;
-   confirm that is still the source wanted.
+1. **Barcode scanning: built** (`/shelf/scan`). The camera reads EAN and UPC
+   codes with ZXing (iPhones lack the browser's own detector); typing the digits
+   works too. A new code is looked up once at UPCitemdb's free tier (100 a day,
+   no key), its product name is cleaned into a search and a format guess, and
+   the person confirms the title and format. The pairing is kept, so a code
+   scanned again is matched instantly with no outside call. A scan with no match
+   (every board game until BGG is connected) is saved with just a name and shows
+   on the Shelf as "Not matched to a title yet". Still to do: matching those
+   later, and box sets (one code, several films).
 2. **Plex sync** into `plex_items`, and an admin view of open requests.
    Needs the Plex server address and token in `.env`.
 3. **Board games and plays.** Search and details from BoardGameGeek, a play log,

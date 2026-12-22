@@ -1,0 +1,149 @@
+// lib/barcode-lookup.ts — what a scanned barcode is.
+//
+// A code is looked up once. The product name the lookup service returns is
+// kept in `barcodes`; once someone confirms which title it is, the pairing is
+// kept in `barcode_titles` and every later scan of that code is instant and
+// needs no outside call.
+import "server-only";
+import { and, eq, sql } from "drizzle-orm";
+import { db, schema } from "@/db";
+import type { CurrentUser } from "./auth";
+import { readProduct, type Format, type KindHint } from "./barcode";
+import { searchGames } from "./igdb";
+import type { Kind } from "./labels";
+import { searchTmdb } from "./tmdb";
+
+/** UPCitemdb's free tier: no key, 100 lookups a day. UPCITEMDB_BASE_URL exists for tests. */
+const UPC_BASE = process.env.UPCITEMDB_BASE_URL || "https://api.upcitemdb.com";
+
+export type Candidate = {
+    /** Set when the title is already in the app. */
+    titleId: string | null;
+    kind: Kind;
+    source: "tmdb" | "igdb" | "bgg";
+    sourceId: string;
+    name: string;
+    year: number | null;
+    posterUrl: string | null;
+};
+
+export type ScanResult = {
+    code: string;
+    /** What the lookup service called the product, or null if it did not know the code. */
+    rawTitle: string | null;
+    /** The lookup service could not be reached; nothing about the code is known. */
+    lookupFailed: boolean;
+    kind: KindHint;
+    format: Format | null;
+    query: string;
+    /** Titles someone has confirmed for this code. Usually one; a box set has several. */
+    confirmed: Candidate[];
+    /** Search results for the product name, when nothing is confirmed yet. */
+    candidates: Candidate[];
+    /** Formats of copies with this code the household already has. */
+    alreadyOwned: string[];
+};
+
+async function upcLookup(code: string): Promise<{ title: string; category: string } | null | "failed"> {
+    try {
+        const res = await fetch(`${UPC_BASE}/prod/trial/lookup?upc=${code}`, {
+            headers: { Accept: "application/json", "User-Agent": "MediaLibrary/1.0" },
+            cache: "no-store",
+            signal: AbortSignal.timeout(8000),
+        });
+        // 404 and 400 both mean "no such product" here.
+        if (res.status === 404 || res.status === 400) return null;
+        if (!res.ok) throw new Error(`UPCitemdb ${res.status}`);
+        const data = (await res.json()) as { items?: { title?: string; category?: string }[] };
+        const item = data.items?.[0];
+        return item?.title ? { title: item.title, category: item.category ?? "" } : null;
+    } catch (error) {
+        console.error("Barcode lookup failed:", error);
+        return "failed";
+    }
+}
+
+/** Movies, shows or games matching a name, with the ones already in the app marked. */
+export async function candidatesFor(query: string, kind: KindHint): Promise<Candidate[]> {
+    if (!query.trim() || kind === "board_game") return [];
+    let found: Omit<Candidate, "titleId">[] = [];
+    try {
+        if (kind === "video_game") {
+            found = (await searchGames(query)).map((g) => ({ kind: "video_game" as const, source: "igdb" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
+        } else {
+            found = (await searchTmdb(query)).map((r) => ({ kind: r.kind, source: "tmdb" as const, sourceId: r.sourceId, name: r.name, year: r.year, posterUrl: r.posterUrl }));
+        }
+    } catch (error) {
+        console.error("Candidate search failed:", error);
+        return [];
+    }
+    found = found.slice(0, 6);
+    if (found.length === 0) return [];
+    const known = await db
+        .select({ id: schema.titles.id, kind: schema.titles.kind, source: schema.titles.source, sourceId: schema.titles.sourceId })
+        .from(schema.titles)
+        .where(sql`(${schema.titles.source}::text, ${schema.titles.kind}::text, ${schema.titles.sourceId}) in (${sql.join(
+            found.map((f) => sql`(${f.source}, ${f.kind}, ${f.sourceId})`),
+            sql`, `,
+        )})`);
+    const idOf = new Map(known.map((k) => [`${k.source}:${k.kind}:${k.sourceId}`, k.id]));
+    return found.map((f) => ({ ...f, titleId: idOf.get(`${f.source}:${f.kind}:${f.sourceId}`) ?? null }));
+}
+
+export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code: string): Promise<ScanResult> {
+    const [confirmed, owned, [stored]] = await Promise.all([
+        db
+            .select({
+                titleId: schema.titles.id,
+                kind: schema.titles.kind,
+                source: schema.titles.source,
+                sourceId: schema.titles.sourceId,
+                name: schema.titles.name,
+                year: schema.titles.year,
+                posterUrl: schema.titles.posterUrl,
+            })
+            .from(schema.barcodeTitles)
+            .innerJoin(schema.titles, eq(schema.titles.id, schema.barcodeTitles.titleId))
+            .where(eq(schema.barcodeTitles.code, code)),
+        db
+            .select({ format: schema.copies.format })
+            .from(schema.copies)
+            .where(and(eq(schema.copies.householdId, user.householdId), eq(schema.copies.barcode, code))),
+        db.select().from(schema.barcodes).where(eq(schema.barcodes.code, code)).limit(1),
+    ]);
+
+    let rawTitle = stored?.rawTitle ?? null;
+    let category = "";
+    let lookupFailed = false;
+    if (!stored) {
+        const found = await upcLookup(code);
+        if (found === "failed") {
+            lookupFailed = true;
+        } else {
+            rawTitle = found?.title ?? null;
+            category = found?.category ?? "";
+            // Remember the answer, even "unknown", so the free quota is not spent twice on one code.
+            await db
+                .insert(schema.barcodes)
+                .values({ code, rawTitle, format: rawTitle ? readProduct(rawTitle, category).format : null })
+                .onConflictDoNothing();
+        }
+    }
+
+    const read = rawTitle ? readProduct(rawTitle, category) : { query: "", kind: "screen" as KindHint, format: null };
+    const format = (stored?.format as Format | null | undefined) ?? read.format;
+    const kind: KindHint =
+        confirmed[0]?.kind === "video_game" ? "video_game" : confirmed[0]?.kind === "board_game" ? "board_game" : format === "board_game" ? "board_game" : format === "game_disc" || format === "game_cartridge" ? "video_game" : read.kind;
+
+    return {
+        code,
+        rawTitle,
+        lookupFailed,
+        kind,
+        format,
+        query: read.query,
+        confirmed,
+        candidates: confirmed.length ? [] : await candidatesFor(read.query, kind),
+        alreadyOwned: owned.map((o) => o.format),
+    };
+}

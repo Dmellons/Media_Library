@@ -1,6 +1,8 @@
-// scripts/fake-tmdb.mjs — a stand-in for TMDB, for trying search and title
-// pages where the real one cannot be reached. Start it, then run the app with
-// TMDB_BASE_URL=http://localhost:4010/3 and any TMDB_READ_ACCESS_TOKEN.
+// scripts/fake-tmdb.mjs — a stand-in for TMDB and for UPCitemdb's barcode
+// lookup, for trying search, title pages and scanning where the real ones
+// cannot be reached. Start it, then run the app with
+// TMDB_BASE_URL=http://localhost:4010/3, any TMDB_READ_ACCESS_TOKEN, and
+// UPCITEMDB_BASE_URL=http://localhost:4010.
 //
 //   node scripts/fake-tmdb.mjs
 import { createServer } from "node:http";
@@ -17,8 +19,20 @@ const providersOf = (t) => ({
     results: { US: { flatrate: (t.flatrate ?? []).map((id) => PROVIDERS.find((p) => p.provider_id === id)), rent: (t.rent ?? []).map((id) => PROVIDERS.find((p) => p.provider_id === id)) } },
 });
 
+const PRODUCTS = {
+    "0883929543236": { title: "The Matrix (4K Ultra HD + Blu-ray + Digital)", category: "Media > DVDs & Videos" },
+    "0012569828708": { title: "The Matrix Reloaded [Blu-ray]", category: "Media > DVDs & Videos" },
+    "0630509627475": { title: "Wingspan Board Game", category: "Toys & Games > Games > Board Games" },
+};
+
 createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname === "/prod/trial/lookup") {
+        const code = (url.searchParams.get("upc") ?? "").padStart(13, "0");
+        const product = PRODUCTS[code];
+        res.writeHead(product ? 200 : 404, { "content-type": "application/json" });
+        return res.end(JSON.stringify(product ? { code: "OK", total: 1, items: [{ ean: code, ...product }] } : { code: "INVALID_UPC" }));
+    }
     const path = url.pathname.replace(/^\/3\//, "");
     const send = (body, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 

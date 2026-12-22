@@ -115,3 +115,11 @@ export function dateLabel(date: string | null | undefined): string | null {
 
 /** True for a day that has arrived, by the server's clock. No date means nobody has said, so no. */
 export const hasAired = (date: string | null | undefined) => Boolean(date) && date! <= new Date().toLocaleDateString("en-CA");
+
+/** How long ago something happened: "3 hours ago", "yesterday". */
+export function agoLabel(at: Date, now = new Date()): string {
+    const seconds = Math.max(0, (now.getTime() - at.getTime()) / 1000);
+    if (seconds < 60) return "just now";
+    const [size, unit] = seconds < 3600 ? ([60, "minute"] as const) : seconds < 86_400 ? ([3600, "hour"] as const) : ([86_400, "day"] as const);
+    return new Intl.RelativeTimeFormat("en-US", { numeric: "auto" }).format(-Math.floor(seconds / size), unit);
+}

@@ -89,6 +89,10 @@ Done:
 - Suggestions on Discover: "For you" from TMDB and IGDB, and "Ask for something"
   from the household's own AI server (`AI_SERVER_URL`; the box is hidden without
   it). No migration needed. Tested against the stand-ins only, never a real model.
+- Plex sync (`lib/plex-sync.ts`, `/settings/plex`) reads the server named by
+  `PLEX_SERVER_BASE_URL` and `PLEX_TOKEN`. Needs migration `0004_plex_syncs`: run
+  `npm run db:migrate` before restarting on this code. Tested against
+  `scripts/fake-plex.mjs` only, not yet the real server.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
@@ -97,5 +101,4 @@ Open items:
 - Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
   invite-only). David has not said which he wants.
 - `BGG_API_TOKEN` is empty; David has a BoardGameGeek account but no token yet.
-- `CRON_SECRET` and the crontab line in `deploy/README.md` are not set up.
 - A security policy header (CSP) like Watchlist's has not been added here.

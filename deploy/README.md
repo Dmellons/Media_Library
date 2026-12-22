@@ -4,8 +4,8 @@ The app runs as `media-library.service` on port 3010 behind nginx.
 
 ## The daily refresh
 
-`POST /api/jobs/refresh` refreshes every tracked title, its availability and the
-Game Pass catalogue. It needs a secret of 16 characters or more in `.env`:
+`POST /api/jobs/refresh` syncs the Plex library, then refreshes every tracked
+title, its availability and the Game Pass catalogue. It needs a secret of 16 characters or more in `.env`:
 
     CRON_SECRET=<output of: openssl rand -hex 24>
 

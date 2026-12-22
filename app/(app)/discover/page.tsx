@@ -1,12 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Suspense } from "react";
 import { addTitle } from "@/app/actions";
 import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
+import { AskForm, AskedFor, FindingSuggestions, ForYou } from "@/components/suggestions";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Empty, FIELD, PageTitle, ServiceBadges, Tag } from "@/components/ui";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { KIND_LABELS, STATUS_LABELS, copyLabel } from "@/lib/labels";
 import { searchEverything, type SearchResult } from "@/lib/search";
+import { ASK_LENGTH } from "@/lib/taste";
 
 export const metadata: Metadata = { title: "Discover" };
 
@@ -17,8 +21,13 @@ function openHref(r: SearchResult): string {
 
 export default async function Discover({ searchParams }: PageProps<"/discover">) {
   const user = await requireUser();
-  const raw = (await searchParams).q;
-  const q = (Array.isArray(raw) ? raw[0] : (raw ?? "")).trim().slice(0, 100);
+  const params = await searchParams;
+  const one = (name: string) => {
+    const raw = params[name];
+    return (Array.isArray(raw) ? raw[0] : (raw ?? "")).trim();
+  };
+  const q = one("q").slice(0, 100);
+  const asked = one("asked").slice(0, ASK_LENGTH);
   const outcome = q.length >= 2 ? await searchEverything(user, q) : null;
 
   return (
@@ -30,7 +39,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
           Search movies, shows and video games
         </label>
         <div className="flex gap-2">
-          <input id="q" type="search" name="q" defaultValue={q} autoFocus={!q} enterKeyHint="search" className={`${FIELD} min-h-[52px] text-[17px]`} />
+          <input id="q" type="search" name="q" defaultValue={q} enterKeyHint="search" className={`${FIELD} min-h-[52px] text-[17px]`} />
           <button className={`${BUTTON_PRIMARY} min-h-[52px] shrink-0`}>Search</button>
         </div>
       </form>
@@ -113,11 +122,19 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
         </>
       )}
 
-      {!outcome && (
-        <p className="text-muted">
-          {q ? "Type at least two letters." : "Find something to watch or play, see where it is, and add it to your queue."} Board games arrive once
-          BoardGameGeek is connected.
-        </p>
+      {q && !outcome && <p className="text-muted">Type at least two letters.</p>}
+
+      {!q && (
+        <>
+          {aiConfigured() && <AskForm asked={asked} problem={one("problem")} />}
+          {asked && !one("problem") ? (
+            <AskedFor user={user} asked={asked} />
+          ) : (
+            <Suspense fallback={<FindingSuggestions />}>
+              <ForYou user={user} kind={one("kind")} nothingNew={one("more") === "none"} unreachable={one("more") === "unreachable"} />
+            </Suspense>
+          )}
+        </>
       )}
     </div>
   );

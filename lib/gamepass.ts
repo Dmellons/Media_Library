@@ -5,6 +5,7 @@
 // documented, so everything here fails soft: an unreachable or empty catalogue
 // means "unknown", never "removed from Game Pass".
 import "server-only";
+import { normalizeGameName } from "./game-names";
 
 export const GAME_PASS_TIERS = [
     { sourceId: "console", name: "Game Pass (Console)", sigl: "f6f1f99f-9b49-4ccd-b3bf-4d9767a77f5e" },
@@ -18,20 +19,6 @@ export type GamePassCatalogue = Record<GamePassTier, Set<string>>;
 /** A catalogue smaller than this is treated as a failed fetch. */
 const MIN_PLAUSIBLE = 50;
 const CACHE_MS = 12 * 60 * 60 * 1000;
-
-/** Store names carry platform and edition suffixes that IGDB names do not. */
-export function normalizeGameName(name: string): string {
-    return name
-        .toLowerCase()
-        .normalize("NFKD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .replace(/[™®©]/g, "")
-        .replace(/\((pc|windows|xbox[^)]*|game preview|console)\)/g, " ")
-        .replace(/\b(for windows( 10)?|pc edition|xbox (one|series x\|s) edition|standard edition|game preview|windows edition)\b/g, " ")
-        .replace(/&/g, " and ")
-        .replace(/[^a-z0-9]+/g, " ")
-        .trim();
-}
 
 async function productIds(sigl: string, market: string): Promise<string[]> {
     const res = await fetch(`https://catalog.gamepass.com/sigls/v2?id=${sigl}&language=en-us&market=${market}`, { cache: "no-store" });

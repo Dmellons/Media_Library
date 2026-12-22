@@ -5,7 +5,11 @@
 // TMDB_READ_ACCESS_TOKEN, IGDB_BASE_URL=http://localhost:4010/igdb, any
 // IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, AI_SERVER_URL=http://localhost:4010/ai,
 // OMDB_BASE_URL=http://localhost:4010/omdb, any OMDB_API_KEY, and
-// UPCITEMDB_BASE_URL=http://localhost:4010.
+// UPCITEMDB_BASE_URL=http://localhost:4010. For importing games, also
+// STEAM_BASE_URL=http://localhost:4010/steam with any STEAM_API_KEY (profiles:
+// "stand-in", or "private" for one that shows nothing), and
+// PSN_BASE_URL=http://localhost:4010/psn (any code of 64 letters and digits;
+// one starting with "bad" is refused).
 //
 //   node scripts/fake-tmdb.mjs
 import { createServer } from "node:http";
@@ -73,16 +77,42 @@ const game = (id, name) => ({
     release_dates: [{ date: 1600300800, platform: { name: "PC (Microsoft Windows)" } }, { date: 1600300800, platform: { name: "Nintendo Switch" } }, { date: 1628812800, platform: { name: "Xbox Series X|S" } }],
     screenshots: [{ image_id: "shot1" }, { image_id: "shot2" }, { image_id: "shot3" }], videos: [{ name: "Launch Trailer", video_id: "stand-in3" }], websites: [{ url: "https://example.com/game", type: { type: "Official Website" } }, { url: "https://store.steampowered.com/app/1", type: { type: "Steam" } }],
 });
-const GAMES = [game(113112, "Hades"), game(17000, "Stardew Valley"), ...["Hollow Knight", "Dead Cells", "Outer Wilds", "Disco Elysium", "Divinity: Original Sin II", "Slay the Spire"].map((name, i) => game(900001 + i, name))];
+const on = (id, name, year, ...platforms) => ({ ...game(id, name), first_release_date: Date.UTC(year, 5, 1) / 1000, platforms: platforms.map((p) => ({ name: p })) });
+const PC = "PC (Microsoft Windows)";
+const GAMES = [
+    game(113112, "Hades"), game(17000, "Stardew Valley"),
+    on(119171, "Baldur's Gate 3", 2023, PC, "PlayStation 5"), on(26226, "Celeste", 2018, PC, "Nintendo Switch"),
+    on(71, "Portal", 2007, PC), on(72, "Portal 2", 2011, PC), on(1942, "Control", 2019, PC, "PlayStation 4", "Xbox One"),
+    on(549, "God of War", 2005, "PlayStation 2", "PlayStation 3"), on(19560, "God of War", 2018, "PlayStation 4", PC),
+    on(974, "Resident Evil 4", 2005, "Nintendo GameCube", "PlayStation 4", PC), on(132181, "Resident Evil 4", 2023, "PlayStation 4", "PlayStation 5", PC),
+    on(103281, "Halo Infinite", 2021, "Xbox One", "Xbox Series X|S", PC), on(119388, "Metroid Dread", 2021, "Nintendo Switch"), on(119133, "Elden Ring", 2022, "PlayStation 4", "PlayStation 5", PC),
+    ...["Hollow Knight", "Dead Cells", "Outer Wilds", "Disco Elysium", "Divinity: Original Sin II", "Slay the Spire"].map((name, i) => game(900001 + i, name)),
+];
+/** Steam apps IGDB has linked: an app id, its game, and that game's type or the game it is an edition of. */
+const LINKED = { 1145360: { id: 113112 }, 413150: { id: 17000 }, 400: { id: 71 }, 620: { id: 72 }, 504230: { id: 26226 }, 870780: { id: 99001, version_parent: 1942 }, 555: { id: 99002, game_type: 1 } };
+const STEAM_GAMES = [
+    [1145360, "Hades", 5400], [413150, "Stardew Valley", 60], [400, "Portal", 300], [620, "Portal 2", 0], [504230, "Celeste", 20], [870780, "Control Ultimate Edition", 1250],
+    [555, "A Linked Expansion", 0], [1086940, "Baldur's Gate 3", 7000], [2050650, "Resident Evil 4", 900], [999, "Some Unlisted Demo", 0],
+].map(([appid, name, playtime_forever]) => ({ appid, name, playtime_forever }));
+const PSN_GAMES = [
+    ["God of War", "ps4", "NONE"], ["Resident Evil 4", "ps5", "NONE"], ["ELDEN RING PS4 & PS5", "ps4", "NONE"], ["ELDEN RING PS4 & PS5", "ps5", "NONE"], ["Hades II Fan Theme App", "ps4", "NONE"], ["Control: Ultimate Edition", "ps5", "PS_PLUS"],
+].map(([name, platform, membership], i) => ({ name, platform, membership, entitlementId: `E${i}`, isPreOrder: false }));
+
 /** Enough of IGDB's query language for lib/igdb.ts: a search, or a game by id. */
 function igdb(endpoint, query) {
     if (endpoint === "oauth2/token") return { access_token: "stand-in", expires_in: 3600 };
+    if (endpoint === "external_games") {
+        if (!query.includes("external_game_source = 1 ")) return [];
+        return [...query.matchAll(/"(\d+)"/g)].filter(([, uid]) => LINKED[uid]).map(([, uid]) => ({ uid, game: { game_type: 0, ...LINKED[uid] } }));
+    }
     const id = Number(query.match(/where (?:game_)?id = \(?(\d+)/)?.[1]);
     if (endpoint === "game_time_to_beats") return id === 113112 ? [{ id: 1, hastily: 72000, normally: 90000, completely: 340000 }] : [];
     if (query.includes("similar_games")) {
         const ids = query.match(/id = \(([\d,]+)\)/)[1].split(",").map(Number);
         return ids.map((from) => ({ id: from, similar_games: GAMES.filter((g) => g.id !== from) }));
     }
+    const list = query.match(/where id = \(([\d,]+)\)/)?.[1].split(",").map(Number);
+    if (list) return GAMES.filter((g) => list.includes(g.id));
     const wanted = query.match(/search "([^"]*)"/)?.[1].toLowerCase();
     return GAMES.filter((g) => (wanted === undefined ? g.id === id : g.name.toLowerCase().includes(wanted)));
 }
@@ -104,6 +134,24 @@ createServer(async (req, res) => {
         let query = "";
         for await (const chunk of req) query += chunk;
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(igdb(url.pathname.slice(6), query)));
+    }
+    const json = (body, status = 200, headers = {}) => res.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
+    if (url.pathname.startsWith("/steam/ISteamUser/ResolveVanityURL")) {
+        const steamid = { "stand-in": "76561190000000001", private: "76561190000000002" }[url.searchParams.get("vanityurl")];
+        return json({ response: steamid ? { success: 1, steamid } : { success: 42, message: "No match" } });
+    }
+    if (url.pathname.startsWith("/steam/IPlayerService/GetOwnedGames")) {
+        return json({ response: url.searchParams.get("steamid") === "76561190000000001" ? { game_count: STEAM_GAMES.length, games: STEAM_GAMES } : {} });
+    }
+    if (url.pathname === "/psn/api/authz/v3/oauth/authorize") {
+        const refused = /npsso=bad/.test(req.headers.cookie ?? "");
+        return json({}, 302, { location: refused ? "https://example.com/?error=login_required" : "com.scee.psxandroid.scecompcall://redirect/?code=v3.standin&cid=1" });
+    }
+    if (url.pathname === "/psn/api/authz/v3/oauth/token") return json({ access_token: "stand-in" });
+    if (url.pathname === "/psn/api/graphql/v1/op") {
+        const { start } = JSON.parse(url.searchParams.get("variables"));
+        // Fewer at a time than asked for, as Sony may do.
+        return json({ data: { purchasedTitlesRetrieve: { games: PSN_GAMES.slice(start, start + 4) } } });
     }
     if (url.pathname === "/ai/v1/models") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "stand-in-model" }] }));
     if (url.pathname === "/ai/v1/chat/completions") {

@@ -65,12 +65,15 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <PageTitle sub={`What the household owns.${others.length ? ` Shared with ${others.join(" and ")}.` : ""}`}>Shelf</PageTitle>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Link href="/shelf/scan" className={`${BUTTON_PRIMARY} flex-1 md:flex-none`}>
             Scan a barcode
           </Link>
           <Link href="/discover" className={`${BUTTON_QUIET} flex-1 md:flex-none`}>
             Search instead
+          </Link>
+          <Link href="/shelf/import" className={`${BUTTON_QUIET} w-full md:w-auto`}>
+            Import games
           </Link>
         </div>
       </div>

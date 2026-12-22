@@ -86,6 +86,9 @@ Done:
   its game subscriptions. A disc or cartridge records its console
   (`copies.platform`). Needs migration `0003_copy_platform`: run
   `npm run db:migrate` before restarting on this code.
+- Suggestions on Discover: "For you" from TMDB and IGDB, and "Ask for something"
+  from the household's own AI server (`AI_SERVER_URL`; the box is hidden without
+  it). No migration needed. Tested against the stand-ins only, never a real model.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

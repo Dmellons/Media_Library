@@ -2,6 +2,7 @@
 import "server-only";
 import type { TitleAbout } from "@/db/schema";
 import { gameAbout, type RawGameAbout, type RawTimeToBeat } from "./about";
+import type { Similar } from "./taste";
 
 // IGDB_BASE_URL exists so tests can point the client at a local stand-in,
 // which also answers the sign-in.
@@ -93,6 +94,27 @@ export async function gamesByIds(ids: string[]): Promise<GameDetails[]> {
     if (numeric.length === 0) return [];
     const games = await igdb<RawGame[]>("games", `${FIELDS} where id = (${numeric.join(",")}); limit 100;`);
     return games.map(shape);
+}
+
+/** What IGDB calls similar to each of up to 50 games, by the game's id. One request covers them all. */
+export async function similarGames(ids: string[]): Promise<Map<string, Similar[]>> {
+    const numeric = ids.filter((id) => /^\d+$/.test(id)).slice(0, 50);
+    if (numeric.length === 0) return new Map();
+    const fields = ["name", "first_release_date", "genres.name", "total_rating", "total_rating_count"].map((f) => `similar_games.${f}`).join(", ");
+    const games = await igdb<{ id: number; similar_games?: (RawGame & { total_rating?: number; total_rating_count?: number })[] }[]>(
+        "games",
+        `fields ${fields}; where id = (${numeric.join(",")}); limit ${numeric.length};`,
+    );
+    return new Map(
+        games.map((g) => [
+            String(g.id),
+            (g.similar_games ?? []).map((raw) => {
+                const { sourceId, name, releaseDate, genres } = shape(raw);
+                const score = raw.total_rating === undefined ? null : raw.total_rating / 10;
+                return { kind: "video_game" as const, source: "igdb" as const, sourceId, name, releaseDate, genres, score, votes: raw.total_rating_count ?? 0 };
+            }),
+        ]),
+    );
 }
 
 const ABOUT_FIELDS = [

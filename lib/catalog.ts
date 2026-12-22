@@ -65,7 +65,9 @@ export async function ensureGameSubscriptions(): Promise<void> {
 
 /** Finds or creates the provider rows for TMDB services, keeping names and logos current. */
 async function tmdbProviderIds(refs: ProviderRef[]): Promise<Map<number, string>> {
-    const unique = [...new Map(refs.map((r) => [r.tmdbId, r])).values()];
+    // Always in the same order: suggestions read several titles at once, and two
+    // writes taking the same rows in different orders would deadlock.
+    const unique = [...new Map(refs.map((r) => [r.tmdbId, r])).values()].sort((a, b) => a.tmdbId - b.tmdbId);
     const out = new Map<number, string>();
     if (unique.length === 0) return out;
     const rows = await db

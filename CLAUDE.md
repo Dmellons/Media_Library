@@ -86,6 +86,11 @@ Done:
   its game subscriptions. A disc or cartridge records its console
   (`copies.platform`). Needs migration `0003_copy_platform`: run
   `npm run db:migrate` before restarting on this code.
+- Game import at `/shelf/import` (`components/game-import.tsx`,
+  `app/import-actions.ts`, `lib/game-import.ts`, `lib/stores.ts`,
+  `lib/game-names.ts`): Steam, PlayStation, a pasted Xbox order history, or a
+  list of discs. No migration. Tested against stand-in stores only. The
+  PlayStation code a person pastes signs in to their account: never store or log it.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

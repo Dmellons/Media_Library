@@ -47,8 +47,19 @@ Decisions made while building, easy to change:
 3. **Board games and plays.** Search and details from BoardGameGeek, a play log,
    game night. Waiting on `BGG_API_TOKEN`.
 4. **Suggestions with feedback.** Needs a decision on what generates them.
-5. **Steam import** for new games, friends and shared ratings.
-6. **The read API for Jarvis**, a security policy header, then cut over.
+5. **Game import: built** (`/shelf/import`, from the Shelf). Steam reads the
+   account's games and matches them by Steam's own ids; it needs
+   `STEAM_API_KEY` and a public "Game details" setting. PlayStation reads PS4
+   and PS5 purchases with a sign-in code the person pastes each time, through
+   requests Sony does not document; games claimed with PS Plus are shown apart
+   and left unticked. Xbox takes a pasted order history, because Microsoft
+   gives an app no way to tell purchases from Game Pass. Discs and cartridges
+   take a pasted list with a console. A game is ticked only when one IGDB game
+   has its name; the rest wait for a person to choose. Running an import again
+   adds only what is new. Tried only against `scripts/fake-tmdb.mjs`, not yet
+   against the real stores.
+6. **Friends and shared ratings.**
+7. **The read API for Jarvis**, a security policy header, then cut over.
 
 ## Waiting on David
 

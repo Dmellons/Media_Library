@@ -16,6 +16,9 @@ const nextConfig: NextConfig = {
   // Every page is per-user and reads the session cookie, so there is nothing
   // to prerender; pages render on request.
   poweredByHeader: false,
+  // The dev server prints every server action's arguments, and one of them is
+  // a PlayStation sign-in code (app/import-actions.ts).
+  logging: { serverFunctions: false },
   experimental: {
     serverActions: { allowedOrigins: [...new Set(publicHosts)] },
   },

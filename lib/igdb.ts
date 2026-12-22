@@ -27,7 +27,19 @@ async function accessToken(): Promise<string> {
     return token.value;
 }
 
-async function igdb<T>(endpoint: string, query: string): Promise<T> {
+// IGDB allows 4 requests a second. Requests queue for a slot, so an import of
+// hundreds of games does not get refused, or get a search refused meanwhile.
+const SPACING_MS = 260;
+let nextSlot = 0;
+
+async function slot(): Promise<void> {
+    const at = Math.max(Date.now(), nextSlot);
+    nextSlot = at + SPACING_MS;
+    if (at > Date.now()) await new Promise((resolve) => setTimeout(resolve, at - Date.now()));
+}
+
+async function igdb<T>(endpoint: string, query: string, retry = true): Promise<T> {
+    await slot();
     const res = await fetch(`${BASE}/${endpoint}`, {
         method: "POST",
         headers: {
@@ -38,6 +50,10 @@ async function igdb<T>(endpoint: string, query: string): Promise<T> {
         body: query,
         cache: "no-store",
     });
+    if (res.status === 429 && retry) {
+        nextSlot = Math.max(nextSlot, Date.now() + 1000);
+        return igdb(endpoint, query, false);
+    }
     if (!res.ok) throw new Error(`IGDB ${res.status} for ${endpoint}`);
     return res.json() as Promise<T>;
 }
@@ -93,6 +109,34 @@ export async function gamesByIds(ids: string[]): Promise<GameDetails[]> {
     if (numeric.length === 0) return [];
     const games = await igdb<RawGame[]>("games", `${FIELDS} where id = (${numeric.join(",")}); limit 100;`);
     return games.map(shape);
+}
+
+/** The game types searchGames offers: main games, remakes, remasters, expanded editions and ports. */
+const GAME_TYPES = new Set([0, 8, 9, 10, 11]);
+const STEAM = 1;
+
+/**
+ * The IGDB id of each Steam app IGDB knows, by app id. An edition ("Deluxe
+ * Edition") gives the game it is an edition of. DLC, mods and apps IGDB has
+ * never linked are left out.
+ */
+export async function gamesBySteamApp(appIds: string[]): Promise<Map<string, string>> {
+    const ids = [...new Set(appIds)].filter((id) => /^\d{1,12}$/.test(id));
+    const out = new Map<string, string>();
+    // 500 rows is IGDB's most for one read, and an app can have more than one row.
+    for (let i = 0; i < ids.length; i += 200) {
+        const batch = ids.slice(i, i + 200);
+        const rows = await igdb<{ uid?: string; game?: { id: number; game_type?: number; version_parent?: number } }[]>(
+            "external_games",
+            `fields uid, game.id, game.game_type, game.version_parent; where external_game_source = ${STEAM} & uid = (${batch.map((id) => `"${id}"`).join(",")}); sort id asc; limit 500;`,
+        );
+        for (const { uid, game } of rows) {
+            if (!uid || !game || out.has(uid)) continue;
+            if (game.version_parent) out.set(uid, String(game.version_parent));
+            else if (GAME_TYPES.has(game.game_type ?? 0)) out.set(uid, String(game.id));
+        }
+    }
+    return out;
 }
 
 const ABOUT_FIELDS = [

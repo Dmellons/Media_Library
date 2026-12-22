@@ -11,7 +11,7 @@ import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
 import { isComplete, type SeasonSummary } from "./about";
-import { gameDetails } from "./igdb";
+import { gameDetails, type GameDetails } from "./igdb";
 import type { Kind } from "./labels";
 import { rottenTomatoes } from "./omdb";
 import { tmdbDetails, tmdbEpisodes, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
@@ -313,6 +313,33 @@ export async function ensureTitle(key: TitleKey, fallbackName = "Untitled"): Pro
     // under, and fills in the next time it is opened or the daily job runs.
     await refreshIfStale(created);
     return created.id;
+}
+
+/**
+ * Creates the title rows for many games at once from what a list needs, and
+ * says which Game Pass tiers have them. `refreshedAt` stays empty, so each
+ * game's full page is read the first time somebody opens it, instead of two
+ * reads a game while an import waits. Returns title ids by IGDB id.
+ */
+export async function ensureGames(games: GameDetails[]): Promise<Map<string, string>> {
+    if (games.length === 0) return new Map();
+    const created = await db
+        .insert(schema.titles)
+        .values(games.map(({ platforms, ...g }) => ({ ...g, kind: "video_game" as const, source: "igdb" as const, details: { platforms } })))
+        .onConflictDoNothing()
+        .returning({ id: schema.titles.id, name: schema.titles.name });
+    if (created.length) {
+        for (const region of await householdRegions()) {
+            // Read once here: with the catalogue unreachable, each game would try it again.
+            if (!(await gamePassCatalogue(region))) continue;
+            for (const title of created) await syncGamePassFor(title.id, title.name, [region], true);
+        }
+    }
+    const rows = await db
+        .select({ id: schema.titles.id, sourceId: schema.titles.sourceId })
+        .from(schema.titles)
+        .where(and(eq(schema.titles.source, "igdb"), eq(schema.titles.kind, "video_game"), inArray(schema.titles.sourceId, games.map((g) => g.sourceId))));
+    return new Map(rows.map((r) => [r.sourceId, r.id]));
 }
 
 // ---------------------------------------------------------------------------

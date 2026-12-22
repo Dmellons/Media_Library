@@ -76,6 +76,9 @@ Done:
   at `/title/[id]/season/[number]`. Needs migration `0002_title_about`: run
   `npm run db:migrate` before restarting on this code. Tested against the
   stand-in TMDB and IGDB only.
+- Rotten Tomatoes scores come from OMDb (`lib/omdb.ts`) and need `OMDB_API_KEY`;
+  without it no score shows. When title pages need new source data, raise
+  `ABOUT_VERSION` in `lib/about.ts` so saved titles are read again.
 - Pages call `requireUser()` themselves; the layout's check does not protect them.
 - Changes go through server actions in `app/actions.ts`; reads are in `lib/queries.ts`.
 

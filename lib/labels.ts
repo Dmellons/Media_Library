@@ -80,6 +80,9 @@ export function metaLine(t: MetaTitle): string {
     return parts.join(" · ");
 }
 
+/** A Google search for an actor. The word "actor" sets them apart from others of the same name. */
+export const actorSearchUrl = (name: string) => `https://www.google.com/search?${new URLSearchParams({ q: `${name} actor` })}`;
+
 /** "Mar 1, 2024", from an ISO date. The date is a calendar day, so no time zone may shift it. */
 export function dateLabel(date: string | null | undefined): string | null {
     if (!date) return null;

@@ -2,9 +2,10 @@
 // screenshots and the table of facts. Each shows only what the source gave.
 import Link from "next/link";
 import type { Person, TitleAbout, TitleDetails } from "@/db/schema";
-import { dateLabel, hasAired, runtimeLabel, type Kind } from "@/lib/labels";
+import { actorSearchUrl, dateLabel, hasAired, runtimeLabel, type Kind } from "@/lib/labels";
 import { hasWatched, type Position } from "@/lib/progress";
 import { Poster } from "./poster";
+import { Trailer } from "./trailer";
 import { CARD, SectionTitle } from "./ui";
 
 /** Rows that run off the side of a phone screen and are swiped. */
@@ -19,8 +20,10 @@ export function CastRow({ cast, title = "Cast" }: { cast: Person[]; title?: stri
       <ul tabIndex={0} aria-label={title} className={SWIPE_ROW}>
         {cast.map((person, i) => (
           <li key={i} className="w-24 shrink-0">
-            <Portrait person={person} />
-            <div className="mt-2 text-[13px] leading-tight font-semibold">{person.name}</div>
+            <a href={actorSearchUrl(person.name)} target="_blank" rel="noreferrer" title={`Look up ${person.name} on Google`} className="block">
+              <Portrait person={person} />
+              <span className="mt-2 block text-[13px] leading-tight font-semibold underline decoration-line-strong underline-offset-2">{person.name}</span>
+            </a>
             {person.role && <div className="mt-0.5 line-clamp-2 text-[13px] leading-tight text-muted">{person.role}</div>}
             {person.episodes && <div className="mt-0.5 text-xs text-muted">{plural(person.episodes, "episode")}</div>}
           </li>
@@ -80,6 +83,40 @@ export function SeasonList({ titleId, seasons, position }: { titleId: string; se
   );
 }
 
+/** The critics' score. 60 and up is what Rotten Tomatoes calls fresh. */
+export function RottenTomatoes({ score, name }: { score: number; name: string }) {
+  const fresh = score >= 60;
+  return (
+    <a
+      href={`https://www.rottentomatoes.com/search?${new URLSearchParams({ search: name })}`}
+      target="_blank"
+      rel="noreferrer"
+      className="inline-flex min-h-11 items-center gap-2 self-start rounded-lg border border-line-strong px-3"
+    >
+      <span aria-hidden="true" className={`size-3 rounded-full ${fresh ? "bg-[#fa320a]" : "bg-[#7c9a3b]"}`} />
+      <span className="font-display text-lg font-bold">{score}%</span>
+      <span className="text-[13px] leading-tight text-muted">
+        Rotten Tomatoes<span className="sr-only">, {fresh ? "fresh" : "rotten"}</span>
+      </span>
+    </a>
+  );
+}
+
+export function Trailers({ trailers }: { trailers: { name: string; key: string }[] }) {
+  return (
+    <section className="flex flex-col gap-3">
+      <SectionTitle>{trailers.length === 1 ? "Trailer" : "Trailers"}</SectionTitle>
+      <ul className={SWIPE_ROW}>
+        {trailers.map((t) => (
+          <li key={t.key} className={`${trailers.length === 1 ? "w-full" : "w-[86%]"} max-w-[420px] shrink-0`}>
+            <Trailer name={t.name} videoKey={t.key} />
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Screenshots({ urls, name }: { urls: string[]; name: string }) {
   return (
     <section className="flex flex-col gap-3">
@@ -87,8 +124,8 @@ export function Screenshots({ urls, name }: { urls: string[]; name: string }) {
       <ul className={SWIPE_ROW}>
         {urls.map((url, i) => (
           <li key={url} className="w-[78%] max-w-[420px] shrink-0">
-            <a href={url.replace("/t_screenshot_med/", "/t_1080p/")} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[10px] bg-raised">
-              {/* eslint-disable-next-line @next/next/no-img-element -- straight from IGDB, see lib/artwork.ts */}
+            <a href={url.replace("/t_screenshot_med/", "/t_1080p/").replace("/t/p/w780/", "/t/p/w1280/")} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[10px] bg-raised">
+              {/* eslint-disable-next-line @next/next/no-img-element -- straight from TMDB or IGDB, see lib/artwork.ts */}
               <img src={url} alt={`${name}, screenshot ${i + 1}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="aspect-video w-full object-cover" />
             </a>
           </li>

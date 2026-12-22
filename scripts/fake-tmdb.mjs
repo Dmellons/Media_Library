@@ -3,7 +3,8 @@
 // ones cannot be reached. Names and plots in it are invented. Start it, then
 // run the app with TMDB_BASE_URL=http://localhost:4010/3, any
 // TMDB_READ_ACCESS_TOKEN, IGDB_BASE_URL=http://localhost:4010/igdb, any
-// IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, and
+// IGDB_CLIENT_ID and IGDB_CLIENT_SECRET,
+// OMDB_BASE_URL=http://localhost:4010/omdb, any OMDB_API_KEY, and
 // UPCITEMDB_BASE_URL=http://localhost:4010.
 //
 //   node scripts/fake-tmdb.mjs
@@ -21,17 +22,20 @@ TITLES["movie/693134"] = { title: "Dune: Part Two", release_date: "2024-02-27", 
 TITLES["tv/126308"] = { name: "Shōgun", first_air_date: "2024-02-27", number_of_seasons: 2, number_of_episodes: 12, seasons: [{ season_number: 0, episode_count: 2 }, { season_number: 1, episode_count: 10 }, { season_number: 2, episode_count: 2 }], episode_run_time: [], status: "Returning Series", flatrate: [15] };
 
 const people = (n) => Array.from({ length: n }, (_, i) => ({ name: `Actor Number${i + 1}`, order: i, profile_path: i % 4 === 3 ? null : `/face${i}.jpg` }));
-const VIDEOS = { results: [{ site: "YouTube", type: "Trailer", official: true, key: "stand-in" }] };
+const VIDEOS = { results: [{ site: "YouTube", type: "Trailer", official: true, name: "Official Trailer", key: "stand-in1" }, { site: "YouTube", type: "Teaser", official: true, name: "Teaser", key: "stand-in2" }] };
+const IMAGES = { backdrops: Array.from({ length: 4 }, (_, i) => ({ file_path: `/still${i}.jpg`, iso_639_1: null })) };
+/** OMDb's scores, by IMDb id: the stand-in film has one and the show does not. */
+const OMDB = { tt0000001: [{ Source: "Internet Movie Database", Value: "8.7/10" }, { Source: "Rotten Tomatoes", Value: "83%" }] };
 const EXTRAS = {
     movie: {
         tagline: "A stand-in tagline.", original_language: "en", production_countries: [{ iso_3166_1: "US" }], production_companies: [{ name: "Stand-in Pictures" }, { name: "Second Studio" }],
-        belongs_to_collection: { name: "Stand-in Collection" }, budget: 63000000, revenue: 463517383, vote_average: 8.217, vote_count: 26012, imdb_id: "tt0000001", homepage: "", videos: VIDEOS,
+        belongs_to_collection: { name: "Stand-in Collection" }, budget: 63000000, revenue: 463517383, vote_average: 8.217, vote_count: 26012, imdb_id: "tt0000001", homepage: "", videos: VIDEOS, images: IMAGES,
         credits: { cast: people(9).map((p, i) => ({ ...p, character: `Character ${i + 1}` })), crew: [{ name: "Dana Director", job: "Director" }, { name: "Wren Writer", job: "Screenplay" }, { name: "Mo Music", job: "Original Music Composer" }] },
         release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ type: 5, certification: "NR" }, { type: 3, certification: "R" }] }] },
     },
     tv: {
         tagline: "", original_language: "ja", origin_country: ["US", "JP"], production_companies: [{ name: "Stand-in Television" }], networks: [{ name: "Example Network" }], created_by: [{ name: "Casey Creator" }, { name: "Robin Creator" }],
-        vote_average: 8.4, vote_count: 1203, external_ids: { imdb_id: "tt0000002" }, homepage: "https://example.com/show", videos: VIDEOS, last_air_date: "2024-04-23",
+        vote_average: 8.4, vote_count: 1203, external_ids: { imdb_id: "tt0000002" }, homepage: "https://example.com/show", videos: VIDEOS, images: IMAGES, last_air_date: "2024-04-23",
         next_episode_to_air: { season_number: 2, episode_number: 1, name: "A Return", air_date: "2099-01-05" },
         aggregate_credits: { cast: people(9).map((p, i) => ({ ...p, roles: [{ character: `Character ${i + 1}`, episode_count: 10 - i }], total_episode_count: 10 - i })) },
         content_ratings: { results: [{ iso_3166_1: "US", rating: "TV-MA" }] },
@@ -50,7 +54,7 @@ const game = (id, name) => ({
     game_modes: [{ name: "Single player" }], player_perspectives: [{ name: "Bird view / Isometric" }], themes: [{ name: "Action" }, { name: "Fantasy" }], collections: [{ name: "Stand-in Series" }], game_engines: [{ name: "Example Engine" }], dlcs: [{ name: "The Stand-in Expansion" }],
     age_ratings: [{ organization: { name: "ESRB" }, rating_category: { rating: "T" } }, { organization: { name: "PEGI" }, rating_category: { rating: "12" } }],
     release_dates: [{ date: 1600300800, platform: { name: "PC (Microsoft Windows)" } }, { date: 1600300800, platform: { name: "Nintendo Switch" } }, { date: 1628812800, platform: { name: "Xbox Series X|S" } }],
-    screenshots: [{ image_id: "shot1" }, { image_id: "shot2" }, { image_id: "shot3" }], videos: [{ name: "Launch Trailer", video_id: "stand-in" }], websites: [{ url: "https://example.com/game", type: { type: "Official Website" } }, { url: "https://store.steampowered.com/app/1", type: { type: "Steam" } }],
+    screenshots: [{ image_id: "shot1" }, { image_id: "shot2" }, { image_id: "shot3" }], videos: [{ name: "Launch Trailer", video_id: "stand-in3" }], websites: [{ url: "https://example.com/game", type: { type: "Official Website" } }, { url: "https://store.steampowered.com/app/1", type: { type: "Steam" } }],
 });
 const GAMES = [game(113112, "Hades"), game(17000, "Stardew Valley")];
 /** Enough of IGDB's query language for lib/igdb.ts: a search, or a game by id. */
@@ -78,6 +82,9 @@ createServer(async (req, res) => {
         let query = "";
         for await (const chunk of req) query += chunk;
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(igdb(url.pathname.slice(6), query)));
+    }
+    if (url.pathname === "/omdb/") {
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ Response: "True", Ratings: OMDB[url.searchParams.get("i")] ?? [] }));
     }
     if (url.pathname === "/prod/trial/lookup") {
         const code = (url.searchParams.get("upc") ?? "").padStart(13, "0");

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCopy, removeCopy, removeEntry, requestOnPlex, saveReview, setProgress, setRating, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
-import { AboutFacts, CastRow, Screenshots, SeasonList } from "@/components/about";
+import { AboutFacts, CastRow, RottenTomatoes, Screenshots, SeasonList, Trailers } from "@/components/about";
 import { Poster } from "@/components/poster";
 import { Sheet } from "@/components/sheet";
 import { Submit } from "@/components/submit";
@@ -61,6 +61,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
             <p className="text-[13px] text-muted">{title.details.platforms.slice(0, 6).join(", ")}</p>
           ) : null}
           {makers?.length ? <p className="text-[13px] text-muted">{makers.slice(0, 2).join(", ")}</p> : null}
+          {typeof about.rottenTomatoes === "number" && <RottenTomatoes score={about.rottenTomatoes} name={title.name} />}
           {about.tagline && <p className="mt-2 hidden text-ink-soft italic md:block">{about.tagline}</p>}
           {title.overview && <p className="mt-2 hidden max-w-prose text-ink-soft md:block">{title.overview}</p>}
         </div>
@@ -276,17 +277,12 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </div>
       </section>
 
-      {(title.overview || about.storyline || about.trailerUrl) && (
+      {(title.overview || about.storyline) && (
         // A wide screen has the synopsis in the header, so there this holds only what is left.
-        <section className={`flex flex-col gap-3 ${about.storyline || about.trailerUrl ? "" : "md:hidden"}`}>
+        <section className={`flex flex-col gap-3 ${about.storyline ? "" : "md:hidden"}`}>
           <SectionTitle>About</SectionTitle>
           {about.tagline && <p className="text-ink-soft italic md:hidden">{about.tagline}</p>}
           {title.overview && <p className="text-ink-soft md:hidden">{title.overview}</p>}
-          {about.trailerUrl && (
-            <a href={about.trailerUrl} target="_blank" rel="noreferrer" className={`${BUTTON_QUIET} self-start`}>
-              ▶ Watch the trailer
-            </a>
-          )}
           {about.storyline && (
             <details className={`${CARD} max-w-prose px-4`}>
               <summary className="min-h-12 cursor-pointer py-3 font-medium">Storyline (may contain spoilers)</summary>
@@ -296,9 +292,10 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </section>
       )}
 
+      {about.trailers && <Trailers trailers={about.trailers} />}
+      {about.screenshots && <Screenshots urls={about.screenshots} name={title.name} />}
       {seasons.length > 0 && <SeasonList titleId={title.id} seasons={seasons} position={entry} />}
       {about.cast && <CastRow cast={about.cast} />}
-      {about.screenshots && <Screenshots urls={about.screenshots} name={title.name} />}
       <AboutFacts title={title} region={household.region} />
 
       {others.length > 0 && (

@@ -132,13 +132,13 @@ function regionalAvailability(raw: RawWatchProviders | undefined, regions: strin
 
 /** The extra reads TMDB will fold into one request for a title. */
 const APPEND = {
-    movie: "credits,release_dates,videos,watch/providers",
-    tv: "aggregate_credits,content_ratings,external_ids,videos,watch/providers",
+    movie: "credits,images,release_dates,videos,watch/providers",
+    tv: "aggregate_credits,content_ratings,external_ids,images,videos,watch/providers",
 };
 
 /** Everything we keep about a movie or show, including where it can be watched in each region asked for. */
 export async function tmdbDetails(kind: TmdbKind, sourceId: string, regions: string[]): Promise<TmdbDetails> {
-    const d = await tmdb<RawDetails>(`/${kind}/${encodeURIComponent(sourceId)}?append_to_response=${APPEND[kind]}`);
+    const d = await tmdb<RawDetails>(`/${kind}/${encodeURIComponent(sourceId)}?append_to_response=${APPEND[kind]}&include_image_language=null`);
     const date = (kind === "movie" ? d.release_date : d.first_air_date) || null;
     const runtime = kind === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime);
     // Season 0 is "Specials"; progress counts the numbered seasons only.

@@ -180,6 +180,14 @@ export type Person = {
  * because lists read `details` for every row, and a cast list is large.
  */
 export type TitleAbout = {
+    /** Which ABOUT_VERSION of lib/about.ts wrote this. An older one is read again. */
+    version?: number;
+    imdbId?: string;
+    /**
+     * The critics' score, 0 to 100. Null when there is none; missing when it has
+     * never been asked for, because OMDB_API_KEY was not set.
+     */
+    rottenTomatoes?: number | null;
     tagline?: string;
     originalName?: string;
     /** ISO 639-1. */
@@ -190,7 +198,8 @@ export type TitleAbout = {
     ageRatings?: Record<string, string>;
     /** What the source's own users think, out of 10. */
     score?: { value: number; votes: number };
-    trailerUrl?: string;
+    /** On YouTube; `key` is the video's id there. */
+    trailers?: { name: string; key: string }[];
     links?: { label: string; url: string }[];
     // movies and shows
     cast?: Person[];
@@ -203,6 +212,8 @@ export type TitleAbout = {
     revenue?: number;
     lastAired?: string;
     nextEpisode?: { season: number; episode: number; name?: string; airDate?: string };
+    /** Stills from a film or show, or a game's screenshots. */
+    screenshots?: string[];
     // video games
     storyline?: string;
     developers?: string[];
@@ -215,7 +226,6 @@ export type TitleAbout = {
     expansions?: string[];
     /** The first release on each platform. */
     releases?: { platform: string; date: string }[];
-    screenshots?: string[];
     /** Hours: the story in a hurry, at a normal pace, and everything. */
     timeToBeat?: { hastily?: number; normally?: number; completely?: number };
 };

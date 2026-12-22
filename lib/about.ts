@@ -8,6 +8,12 @@ import type { Episode, Person, TitleAbout } from "@/db/schema";
 
 const TMDB_IMG = "https://image.tmdb.org/t/p";
 const IGDB_IMG = "https://images.igdb.com/igdb/image/upload";
+
+/** Raise this when a title's page needs something older rows were not saved with. */
+export const ABOUT_VERSION = 2;
+
+const TRAILERS_KEPT = 6;
+const SCREENSHOTS_KEPT = 10;
 const CAST_KEPT = 24;
 const GUESTS_KEPT = 12;
 
@@ -51,7 +57,7 @@ type RawCast = RawCredit & {
 };
 type RawCrew = RawCredit & { job?: string; jobs?: { job?: string; episode_count?: number }[]; total_episode_count?: number };
 type RawCredits = { cast?: RawCast[]; crew?: RawCrew[] };
-type RawVideo = { key?: string; site?: string; type?: string; official?: boolean };
+type RawVideo = { name?: string; key?: string; site?: string; type?: string; official?: boolean };
 type RawSeason = {
     season_number: number;
     episode_count: number;
@@ -87,6 +93,7 @@ export type RawTmdbAbout = {
     credits?: RawCredits;
     aggregate_credits?: RawCredits;
     videos?: { results?: RawVideo[] };
+    images?: { backdrops?: { file_path?: string; iso_639_1?: string | null }[] };
     release_dates?: { results?: { iso_3166_1: string; release_dates?: { certification?: string; type?: number }[] }[] };
     content_ratings?: { results?: { iso_3166_1: string; rating?: string }[] };
 };
@@ -114,13 +121,24 @@ function castFrom(cast: RawCast[] | undefined): Person[] {
         );
 }
 
-/** A YouTube trailer, an official one if there is a choice; a teaser if there is no trailer. */
-function trailerFrom(videos: RawVideo[] | undefined): string | undefined {
-    const youtube = (videos ?? []).filter((v) => v.site === "YouTube" && v.key);
-    const trailers = youtube.filter((v) => v.type === "Trailer");
-    const pick = trailers.find((v) => v.official) ?? trailers[0] ?? youtube.find((v) => v.type === "Teaser");
-    return pick && `https://www.youtube.com/watch?v=${encodeURIComponent(pick.key!)}`;
+/** The id ends up in web addresses, so only what YouTube uses in one is let through. */
+const isYouTubeKey = (key: string | null | undefined): key is string => /^[\w-]{5,20}$/.test(key ?? "");
+
+/** YouTube trailers, official ones first, then teasers. */
+function trailersFrom(videos: RawVideo[] | undefined): { name: string; key: string }[] {
+    const rank = (v: RawVideo) => (v.type === "Trailer" ? 0 : 2) + (v.official ? 0 : 1);
+    return (videos ?? [])
+        .filter((v) => v.site === "YouTube" && isYouTubeKey(v.key) && (v.type === "Trailer" || v.type === "Teaser"))
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, TRAILERS_KEPT)
+        .map((v) => ({ name: v.name?.trim() || v.type!, key: v.key! }));
 }
+
+/** Backdrops with no language are the ones with no title or logo printed on them. */
+const stillsFrom = (images: RawTmdbAbout["images"]) =>
+    unique((images?.backdrops ?? []).filter((b) => !b.iso_639_1).map((b) => b.file_path))
+        .slice(0, SCREENSHOTS_KEPT)
+        .map((path) => `${TMDB_IMG}/w780${path}`);
 
 function certificates(kind: "movie" | "tv", d: RawTmdbAbout, regions: string[]): Record<string, string> {
     const out: Record<string, string> = {};
@@ -148,13 +166,16 @@ export function tmdbAbout(kind: "movie" | "tv", d: RawTmdbAbout, regions: string
             : FILM_JOBS.map(([job, jobs]) => ({ job, names: names((d.credits?.crew ?? []).filter((c) => jobs.includes(c.job ?? ""))).slice(0, 4) }));
 
     return compact<TitleAbout>({
+        version: ABOUT_VERSION,
+        imdbId: imdb && /^tt\d+$/.test(imdb) ? imdb : undefined,
         tagline: d.tagline?.trim(),
         originalName: original && original !== (d.title ?? d.name) ? original : undefined,
         language: d.original_language,
         countries: unique(d.production_countries?.length ? d.production_countries.map((c) => c.iso_3166_1) : (d.origin_country ?? [])),
         ageRatings: certificates(kind, d, regions),
         score: score(d.vote_average, d.vote_count),
-        trailerUrl: trailerFrom(d.videos?.results),
+        trailers: trailersFrom(d.videos?.results),
+        screenshots: stillsFrom(d.images),
         links: [
             ...(isWebAddress(d.homepage) ? [{ label: "Official site", url: d.homepage }] : []),
             ...(imdb && /^tt\d+$/.test(imdb) ? [{ label: "IMDb", url: `https://www.imdb.com/title/${imdb}/` }] : []),
@@ -170,6 +191,16 @@ export function tmdbAbout(kind: "movie" | "tv", d: RawTmdbAbout, regions: string
         nextEpisode: next ? compact({ season: next.season_number, episode: next.episode_number, name: next.name, airDate: isoDate(next.air_date) }) : undefined,
     });
 }
+
+/** Rotten Tomatoes' score in an OMDb reply, where it is written "94%". */
+export function tomatometer(reply: { Ratings?: { Source?: string; Value?: string }[] }): number | null {
+    const value = reply.Ratings?.find((r) => r.Source === "Rotten Tomatoes")?.Value?.match(/^(\d{1,3})%$/)?.[1];
+    return value !== undefined && Number(value) <= 100 ? Number(value) : null;
+}
+
+/** Whether a title was saved with everything its page now shows. `canRate` is true when scores can be looked up. */
+export const isComplete = (about: TitleAbout | null, onScreen: boolean, canRate: boolean) =>
+    about?.version === ABOUT_VERSION && !(onScreen && canRate && about.rottenTomatoes === undefined);
 
 export type SeasonSummary = {
     number: number;
@@ -266,7 +297,12 @@ function firstReleases(rows: RawGameAbout["release_dates"]): { platform: string;
 export function gameAbout(g: RawGameAbout, time?: RawTimeToBeat): TitleAbout {
     const companies = g.involved_companies ?? [];
     const hours = (seconds?: number) => (positive(seconds) ? Math.max(1, Math.round(seconds! / 3600)) : undefined);
-    const trailer = g.videos?.find((v) => v.video_id && /trailer/i.test(v.name ?? "")) ?? g.videos?.find((v) => v.video_id);
+    const isTrailer = (v: { name?: string }) => /trailer/i.test(v.name ?? "");
+    const trailers = (g.videos ?? [])
+        .filter((v) => isYouTubeKey(v.video_id))
+        .sort((a, b) => Number(isTrailer(b)) - Number(isTrailer(a)))
+        .slice(0, TRAILERS_KEPT)
+        .map((v) => ({ name: v.name?.trim() || "Trailer", key: v.video_id! }));
     const links = GAME_LINKS.flatMap(([label, type]) => {
         const site = g.websites?.find((w) => type.test(w.type?.type ?? "") && isWebAddress(w.url));
         return site ? [{ label, url: site.url! }] : [];
@@ -274,11 +310,12 @@ export function gameAbout(g: RawGameAbout, time?: RawTimeToBeat): TitleAbout {
     if (isWebAddress(g.url)) links.push({ label: "IGDB", url: g.url });
 
     return compact<TitleAbout>({
+        version: ABOUT_VERSION,
         storyline: g.storyline?.trim(),
         // IGDB scores out of 100.
         score: score(g.total_rating && g.total_rating / 10, g.total_rating_count),
         ageRatings: Object.fromEntries((g.age_ratings ?? []).filter((r) => r.organization?.name && r.rating_category?.rating).map((r) => [r.organization!.name!, r.rating_category!.rating!])),
-        trailerUrl: trailer && `https://www.youtube.com/watch?v=${encodeURIComponent(trailer.video_id!)}`,
+        trailers,
         links,
         developers: names(companies.filter((c) => c.developer).map((c) => c.company ?? {})),
         publishers: names(companies.filter((c) => c.publisher).map((c) => c.company ?? {})),
@@ -289,7 +326,7 @@ export function gameAbout(g: RawGameAbout, time?: RawTimeToBeat): TitleAbout {
         engines: names(g.game_engines),
         expansions: names([...(g.expansions ?? []), ...(g.dlcs ?? [])]),
         releases: firstReleases(g.release_dates),
-        screenshots: unique((g.screenshots ?? []).map((s) => s.image_id)).slice(0, 10).map((id) => `${IGDB_IMG}/t_screenshot_med/${id}.jpg`),
+        screenshots: unique((g.screenshots ?? []).map((s) => s.image_id)).slice(0, SCREENSHOTS_KEPT).map((id) => `${IGDB_IMG}/t_screenshot_med/${id}.jpg`),
         timeToBeat: { hastily: hours(time?.hastily), normally: hours(time?.normally), completely: hours(time?.completely) },
     });
 }

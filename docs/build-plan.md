@@ -11,7 +11,7 @@ is built, what is next, and what each remaining piece is waiting on.
 | Tonight (`/`) | Queued titles on the household's services, shelf or Plex; "Just me" or everyone; Up next with a Watched button; changes on your services. |
 | Library (`/library`) | Your entries by status, kind, search and sort, with where each one is. |
 | Title (`/title/…`) | Status, rating, favourite, note, show progress, where to watch, copies, Plex request, what the rest of the household thinks. |
-| Title, the rest | Trailer, seasons, cast, screenshots, and a table of details: studio, network, developer, publisher, dates, age rating, scores, time to finish. |
+| Title, the rest | Rotten Tomatoes score by the name (films, some shows), trailers that play in place, screenshots, seasons, cast (each opens a Google search), and a table of details: studio, network, developer, publisher, dates, age rating, scores, time to finish. |
 | Season (`/title/…/season/…`) | Every episode with its date and length; open one for the still, synopsis, director, writers, guests and "Watched up to here". |
 | Discover (`/discover`) | One search over TMDB and IGDB showing Owned and Streaming on / Included with; add to queue. |
 | Shelf (`/shelf`) | The household's copies by section, with a player-count filter for board games. |
@@ -52,6 +52,7 @@ Decisions made while building, easy to change:
 
 ## Waiting on David
 
+- `OMDB_API_KEY` in `.env` for Rotten Tomatoes scores (free, 1,000 reads a day: omdbapi.com/apikey.aspx).
 - Which Paramount service the household has: untick "Provider 531" in Settings and pick the right one from the list.
 - `CRON_SECRET` in `.env` and the timer line in `deploy/README.md`.
 - Whether sign-ups stay open.

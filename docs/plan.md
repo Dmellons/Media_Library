@@ -73,7 +73,13 @@ Controls who can see ratings shared with friends.
 | `genres` | Names, not ids, so the three sources can share one field |
 | `runtime_minutes` | Film length, episode length, or typical play time |
 | `details` | JSON for what only one kind has: seasons and episodes, show status, platforms, player counts, complexity |
+| `about` | JSON for what only the title's own page shows: cast, crew, studios, publishers, age ratings, screenshots. Kept out of `details` because lists read that for every row |
 | `refreshed_at` | When the source was last read |
+
+**season**: `title_id`, `number` (0 is the specials), `name`, `overview`,
+`air_date`, `poster_url`, `episode_count`, `episodes` (JSON), `episodes_read_at`.
+Seasons arrive with the show; a season's episodes are read the first time
+somebody opens it. Progress stays on the entry as the last episode watched.
 
 Adding books or music later means a new `kind` and `source`, not a new table.
 

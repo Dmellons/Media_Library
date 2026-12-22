@@ -38,3 +38,17 @@ export function advance(position: Position, seasonEpisodes: number[] | undefined
     const after = showProgress(progress.next, seasonEpisodes);
     return { ...progress.next, finished: after?.next === null };
 }
+
+/**
+ * True when progress can point at this episode. Positions count seasons from 1,
+ * so specials, and the few shows that number seasons by year, are left out.
+ */
+export function canTrack(season: number, episode: number, seasonEpisodes: number[] | undefined): boolean {
+    return season >= 1 && episode >= 1 && episode <= (seasonEpisodes?.[season - 1] ?? 0);
+}
+
+/** Whether the last episode watched is this one or a later one. */
+export function hasWatched(position: Position, season: number, episode: number): boolean {
+    if (season < 1 || !position.season || !position.episode) return false;
+    return season < position.season || (season === position.season && episode <= position.episode);
+}

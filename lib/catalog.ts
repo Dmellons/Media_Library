@@ -7,11 +7,12 @@
 // written to availability_events, which is what "Changes on your services"
 // reads.
 import "server-only";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
-import { gamesByIds } from "./igdb";
-import { tmdbDetails, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
+import type { SeasonSummary } from "./about";
+import { gameDetails } from "./igdb";
+import { tmdbDetails, tmdbEpisodes, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
 
 export type TitleKey = { kind: "movie" | "tv" | "video_game"; source: "tmdb" | "igdb"; sourceId: string };
 
@@ -183,6 +184,27 @@ async function syncGamePassFor(titleId: string, name: string, regions: string[],
 // Titles
 // ---------------------------------------------------------------------------
 
+/** Makes a show's seasons match TMDB's, keeping the episodes already read. */
+async function syncSeasons(titleId: string, seasons: SeasonSummary[]): Promise<void> {
+    if (seasons.length === 0) return;
+    await db.transaction(async (tx) => {
+        await tx.delete(schema.seasons).where(and(eq(schema.seasons.titleId, titleId), notInArray(schema.seasons.number, seasons.map((s) => s.number))));
+        await tx
+            .insert(schema.seasons)
+            .values(seasons.map((s) => ({ titleId, ...s })))
+            .onConflictDoUpdate({
+                target: [schema.seasons.titleId, schema.seasons.number],
+                set: {
+                    name: sql`excluded.name`,
+                    overview: sql`excluded.overview`,
+                    airDate: sql`excluded.air_date`,
+                    posterUrl: sql`excluded.poster_url`,
+                    episodeCount: sql`excluded.episode_count`,
+                },
+            });
+    });
+}
+
 /** Re-reads a title from its source and brings its availability up to date. */
 export async function refreshTitle(titleId: string): Promise<void> {
     const [title] = await db.select().from(schema.titles).where(eq(schema.titles.id, titleId)).limit(1);
@@ -204,12 +226,14 @@ export async function refreshTitle(titleId: string): Promise<void> {
                 genres: d.genres,
                 runtimeMinutes: d.runtimeMinutes,
                 details: { ...title.details, ...d.details },
+                about: d.about,
                 refreshedAt: new Date(),
             })
             .where(eq(schema.titles.id, titleId));
+        if (title.kind === "tv") await syncSeasons(titleId, d.seasons);
         await syncAvailability(titleId, "tmdb", regions, await wantedFromTmdb(d.availability), firstRead);
     } else if (title.source === "igdb") {
-        const [g] = await gamesByIds([title.sourceId]);
+        const g = await gameDetails(title.sourceId);
         if (g) {
             await db
                 .update(schema.titles)
@@ -221,6 +245,7 @@ export async function refreshTitle(titleId: string): Promise<void> {
                     posterUrl: g.posterUrl ?? title.posterUrl,
                     genres: g.genres,
                     details: { ...title.details, platforms: g.platforms },
+                    about: g.about ?? title.about,
                     refreshedAt: new Date(),
                 })
                 .where(eq(schema.titles.id, titleId));
@@ -230,15 +255,41 @@ export async function refreshTitle(titleId: string): Promise<void> {
     // Board games (BoardGameGeek) are not wired up yet.
 }
 
-/** Refreshes a title if its data is old, without ever failing the page that asked. */
-export async function refreshIfStale(title: { id: string; refreshedAt: Date | null }): Promise<boolean> {
-    if (title.refreshedAt && Date.now() - title.refreshedAt.getTime() < STALE_HOURS * 60 * 60 * 1000) return false;
+const isStale = (readAt: Date | null) => !readAt || Date.now() - readAt.getTime() >= STALE_HOURS * 60 * 60 * 1000;
+
+/**
+ * Refreshes a title if its data is old, without ever failing the page that
+ * asked. A title last read before the full page existed has no `about`, and is
+ * read again whatever its age.
+ */
+export async function refreshIfStale(title: { id: string; refreshedAt: Date | null; about: schema.TitleAbout | null }): Promise<boolean> {
+    if (title.about && !isStale(title.refreshedAt)) return false;
     try {
         await refreshTitle(title.id);
         return true;
     } catch (error) {
         console.error(`Could not refresh title ${title.id}:`, error);
         return false;
+    }
+}
+
+/**
+ * One season of a show with its episodes, reading them from TMDB if they have
+ * not been read today. If TMDB cannot be reached, whatever was read last is
+ * returned. Null when the show has no such season.
+ */
+export async function seasonWithEpisodes(title: { id: string; source: string; sourceId: string }, number: number) {
+    const where = and(eq(schema.seasons.titleId, title.id), eq(schema.seasons.number, number));
+    const [season] = await db.select().from(schema.seasons).where(where).limit(1);
+    if (!season || title.source !== "tmdb" || !isStale(season.episodesReadAt)) return season ?? null;
+    try {
+        const episodes = await tmdbEpisodes(title.sourceId, number);
+        const read = { episodes, episodesReadAt: new Date() };
+        await db.update(schema.seasons).set(read).where(where);
+        return { ...season, ...read };
+    } catch (error) {
+        console.error(`Could not read season ${number} of title ${title.id}:`, error);
+        return season;
     }
 }
 
@@ -249,7 +300,7 @@ export async function ensureTitle(key: TitleKey, fallbackName = "Untitled"): Pro
     if (existing) return existing.id;
 
     await db.insert(schema.titles).values({ ...key, name: fallbackName }).onConflictDoNothing();
-    const [created] = await db.select({ id: schema.titles.id, refreshedAt: schema.titles.refreshedAt }).from(schema.titles).where(where).limit(1);
+    const [created] = await db.select({ id: schema.titles.id, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
     // If the source cannot be reached the row keeps the name it was added
     // under, and fills in the next time it is opened or the daily job runs.
     await refreshIfStale(created);

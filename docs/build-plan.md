@@ -11,6 +11,8 @@ is built, what is next, and what each remaining piece is waiting on.
 | Tonight (`/`) | Queued titles on the household's services, shelf or Plex; "Just me" or everyone; Up next with a Watched button; changes on your services. |
 | Library (`/library`) | Your entries by status, kind, search and sort, with where each one is. |
 | Title (`/title/…`) | Status, rating, favourite, note, show progress, where to watch, copies, Plex request, what the rest of the household thinks. |
+| Title, the rest | Trailer, seasons, cast, screenshots, and a table of details: studio, network, developer, publisher, dates, age rating, scores, time to finish. |
+| Season (`/title/…/season/…`) | Every episode with its date and length; open one for the still, synopsis, director, writers, guests and "Watched up to here". |
 | Discover (`/discover`) | One search over TMDB and IGDB showing Owned and Streaming on / Included with; add to queue. |
 | Shelf (`/shelf`) | The household's copies by section, with a player-count filter for board games. |
 | Settings (`/settings`) | The household's services, name and country; sign out. |
@@ -25,6 +27,9 @@ Decisions made while building, easy to change:
 - Tonight opens on "Just me"; the household view shows only titles everyone has queued.
 - Adding a copy puts the title in the adder's library with no status.
 - A title's first read records no "added" changes, so alerts start from real differences.
+
+- A title read before the full page existed is read again the first time it is opened.
+- Episodes are read a season at a time, when the season (or the next episode in it) is shown, and at most once a day.
 
 ## Round 2
 

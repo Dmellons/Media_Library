@@ -63,7 +63,7 @@ own notes: this Next version differs from older ones, so check
 Read `docs/build-plan.md` for what is built and what is next.
 
 Done:
-- Schema (`db/schema.ts`, 17 tables), the Watchlist migration, Google sign-in.
+- Schema (`db/schema.ts`, 18 tables), the Watchlist migration, Google sign-in.
 - Round 1 of the site: shell with bottom tab bar, Tonight, Library, title pages,
   Discover, Shelf, Settings, and the daily refresh job. Built and tested in a
   cloud session against invented data (`scripts/dev-seed.ts`) and a stand-in
@@ -72,6 +72,10 @@ Done:
 - Barcode scanning at `/shelf/scan` (`components/scanner.tsx`, `lib/barcode*.ts`,
   `app/scan-actions.ts`); lookups go to UPCitemdb's free tier. Tested with a fake
   camera and a stand-in lookup (`UPCITEMDB_BASE_URL`), not yet on a real phone.
+- Full title pages (`components/about.tsx`, `lib/about.ts`) and a page per season
+  at `/title/[id]/season/[number]`. Needs migration `0002_title_about`: run
+  `npm run db:migrate` before restarting on this code. Tested against the
+  stand-in TMDB and IGDB only.
 - Pages call `requireUser()` themselves; the layout's check does not protect them.
 - Changes go through server actions in `app/actions.ts`; reads are in `lib/queries.ts`.
 

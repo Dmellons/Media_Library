@@ -79,3 +79,12 @@ export function metaLine(t: MetaTitle): string {
     }
     return parts.join(" · ");
 }
+
+/** "Mar 1, 2024", from an ISO date. The date is a calendar day, so no time zone may shift it. */
+export function dateLabel(date: string | null | undefined): string | null {
+    if (!date) return null;
+    return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date.slice(0, 10)}T00:00:00Z`));
+}
+
+/** True for a day that has arrived, by the server's clock. No date means nobody has said, so no. */
+export const hasAired = (date: string | null | undefined) => Boolean(date) && date! <= new Date().toLocaleDateString("en-CA");

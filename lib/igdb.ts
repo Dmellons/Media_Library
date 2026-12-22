@@ -1,5 +1,12 @@
 // lib/igdb.ts — IGDB (video games): search and details.
 import "server-only";
+import type { TitleAbout } from "@/db/schema";
+import { gameAbout, type RawGameAbout, type RawTimeToBeat } from "./about";
+
+// IGDB_BASE_URL exists so tests can point the client at a local stand-in,
+// which also answers the sign-in.
+const BASE = process.env.IGDB_BASE_URL || "https://api.igdb.com/v4";
+const TOKEN_URL = process.env.IGDB_BASE_URL ? `${process.env.IGDB_BASE_URL}/oauth2/token` : "https://id.twitch.tv/oauth2/token";
 
 let token: { value: string; expiresAt: number } | null = null;
 
@@ -8,7 +15,7 @@ async function accessToken(): Promise<string> {
     const id = process.env.IGDB_CLIENT_ID;
     const secret = process.env.IGDB_CLIENT_SECRET;
     if (!id || !secret) throw new Error("IGDB_CLIENT_ID and IGDB_CLIENT_SECRET are not set");
-    const res = await fetch("https://id.twitch.tv/oauth2/token", {
+    const res = await fetch(TOKEN_URL, {
         method: "POST",
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: "client_credentials" }),
@@ -21,7 +28,7 @@ async function accessToken(): Promise<string> {
 }
 
 async function igdb<T>(endpoint: string, query: string): Promise<T> {
-    const res = await fetch(`https://api.igdb.com/v4/${endpoint}`, {
+    const res = await fetch(`${BASE}/${endpoint}`, {
         method: "POST",
         headers: {
             "Client-ID": process.env.IGDB_CLIENT_ID!,
@@ -56,7 +63,8 @@ export type GameDetails = {
     platforms: string[];
 };
 
-const FIELDS = "fields name, summary, first_release_date, cover.image_id, genres.name, platforms.name;";
+const BASIC_FIELDS = "name, summary, first_release_date, cover.image_id, genres.name, platforms.name";
+const FIELDS = `fields ${BASIC_FIELDS};`;
 
 function shape(g: RawGame): GameDetails {
     const date = g.first_release_date ? new Date(g.first_release_date * 1000).toISOString().slice(0, 10) : null;
@@ -85,4 +93,55 @@ export async function gamesByIds(ids: string[]): Promise<GameDetails[]> {
     if (numeric.length === 0) return [];
     const games = await igdb<RawGame[]>("games", `${FIELDS} where id = (${numeric.join(",")}); limit 100;`);
     return games.map(shape);
+}
+
+const ABOUT_FIELDS = [
+    "storyline",
+    "total_rating",
+    "total_rating_count",
+    "url",
+    "involved_companies.developer",
+    "involved_companies.publisher",
+    "involved_companies.company.name",
+    "game_modes.name",
+    "player_perspectives.name",
+    "themes.name",
+    "franchises.name",
+    "collections.name",
+    "game_engines.name",
+    "expansions.name",
+    "dlcs.name",
+    "age_ratings.organization.name",
+    "age_ratings.rating_category.rating",
+    "release_dates.date",
+    "release_dates.platform.name",
+    "screenshots.image_id",
+    "videos.name",
+    "videos.video_id",
+    "websites.url",
+    "websites.type.type",
+].join(", ");
+
+/**
+ * One game with everything its page shows. `about` is null when IGDB would not
+ * give the longer read; the basics are still returned, so a field IGDB renames
+ * one day costs the extra sections and not the whole refresh.
+ */
+export async function gameDetails(sourceId: string): Promise<(GameDetails & { about: TitleAbout | null }) | null> {
+    if (!/^\d+$/.test(sourceId)) return null;
+    let full: (RawGame & RawGameAbout) | undefined;
+    try {
+        [full] = await igdb<(RawGame & RawGameAbout)[]>("games", `fields ${BASIC_FIELDS}, ${ABOUT_FIELDS}; where id = ${sourceId}; limit 1;`);
+    } catch (error) {
+        console.error(`IGDB would not give the full details of game ${sourceId}:`, error);
+        const [basic] = await gamesByIds([sourceId]);
+        return basic ? { ...basic, about: null } : null;
+    }
+    if (!full) return null;
+    // Few games have this, and none need it.
+    const [time] = await igdb<RawTimeToBeat[]>("game_time_to_beats", `fields hastily, normally, completely; where game_id = ${sourceId}; limit 1;`).catch((error) => {
+        console.error(`Could not read how long game ${sourceId} takes:`, error);
+        return [];
+    });
+    return { ...shape(full), about: gameAbout(full, time) };
 }

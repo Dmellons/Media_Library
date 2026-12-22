@@ -166,6 +166,75 @@ export type TitleDetails = {
     complexity?: number;
 };
 
+export type Person = {
+    name: string;
+    /** The part they play. */
+    role?: string;
+    photoUrl?: string;
+    /** For a show: how many episodes they are in. */
+    episodes?: number;
+};
+
+/**
+ * Everything only the title's own page shows. It lives apart from `details`
+ * because lists read `details` for every row, and a cast list is large.
+ */
+export type TitleAbout = {
+    tagline?: string;
+    originalName?: string;
+    /** ISO 639-1. */
+    language?: string;
+    /** ISO 3166-1 alpha-2. */
+    countries?: string[];
+    /** Films and shows: by region ("US": "PG-13"). Games: by board ("ESRB": "M"). */
+    ageRatings?: Record<string, string>;
+    /** What the source's own users think, out of 10. */
+    score?: { value: number; votes: number };
+    trailerUrl?: string;
+    links?: { label: string; url: string }[];
+    // movies and shows
+    cast?: Person[];
+    crew?: { job: string; names: string[] }[];
+    studios?: string[];
+    networks?: string[];
+    collection?: string;
+    /** US dollars. */
+    budget?: number;
+    revenue?: number;
+    lastAired?: string;
+    nextEpisode?: { season: number; episode: number; name?: string; airDate?: string };
+    // video games
+    storyline?: string;
+    developers?: string[];
+    publishers?: string[];
+    modes?: string[];
+    perspectives?: string[];
+    themes?: string[];
+    series?: string[];
+    engines?: string[];
+    expansions?: string[];
+    /** The first release on each platform. */
+    releases?: { platform: string; date: string }[];
+    screenshots?: string[];
+    /** Hours: the story in a hurry, at a normal pace, and everything. */
+    timeToBeat?: { hastily?: number; normally?: number; completely?: number };
+};
+
+export type Episode = {
+    number: number;
+    name: string;
+    overview?: string;
+    airDate?: string;
+    runtimeMinutes?: number;
+    stillUrl?: string;
+    /** "finale", "mid_season" and so on, when TMDB marks it. */
+    type?: string;
+    score?: { value: number; votes: number };
+    directors?: string[];
+    writers?: string[];
+    guests?: Person[];
+};
+
 export const titles = pgTable(
     "titles",
     {
@@ -185,6 +254,8 @@ export const titles = pgTable(
         /** Film length, episode length, or typical play time. */
         runtimeMinutes: integer("runtime_minutes"),
         details: jsonb("details").$type<TitleDetails>().notNull().default({}),
+        /** Empty until the source has been read for the full title page. */
+        about: jsonb("about").$type<TitleAbout>(),
         /** When the source was last read. Empty for rows that only hold migrated data. */
         refreshedAt: timestamp("refreshed_at", { withTimezone: true }),
         createdAt: createdAt(),
@@ -194,6 +265,28 @@ export const titles = pgTable(
         uniqueIndex("titles_source_unique").on(t.source, t.kind, t.sourceId),
         index("titles_name_idx").on(t.name),
     ],
+);
+
+/**
+ * A show's seasons. The season itself comes with the show; its episodes are a
+ * separate read at TMDB, made the first time somebody opens the season.
+ */
+export const seasons = pgTable(
+    "seasons",
+    {
+        titleId: uuid("title_id").notNull().references(() => titles.id, { onDelete: "cascade" }),
+        /** Season 0 is "Specials". */
+        number: integer("number").notNull(),
+        name: text("name").notNull(),
+        overview: text("overview"),
+        airDate: date("air_date"),
+        posterUrl: text("poster_url"),
+        episodeCount: integer("episode_count").notNull().default(0),
+        episodes: jsonb("episodes").$type<Episode[]>().notNull().default([]),
+        /** When the episodes were last read. Empty until the season is opened. */
+        episodesReadAt: timestamp("episodes_read_at", { withTimezone: true }),
+    },
+    (t) => [primaryKey({ columns: [t.titleId, t.number] })],
 );
 
 // ---------------------------------------------------------------------------

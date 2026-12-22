@@ -96,6 +96,8 @@ createServer(async (req, res) => {
     const path = url.pathname.replace(/^\/3\//, "");
     const send = (body, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 
+    const find = path.match(/^find\/(\w+)$/);
+    if (find) return send({ movie_results: find[1] === "tt0234215" ? [{ id: 604 }] : [], tv_results: find[1] === "81189" ? [{ id: 1396 }] : [] });
     if (path === "search/multi") {
         const q = (url.searchParams.get("query") ?? "").toLowerCase();
         return send({

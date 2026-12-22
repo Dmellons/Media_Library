@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { loadServiceList, saveHousehold, setService } from "@/app/actions";
 import { ServiceLogo } from "@/components/service-logo";
 import { Submit } from "@/components/submit";
@@ -104,6 +105,16 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           ))}
         </ul>
       </section>
+
+      {user.role === "admin" && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>Plex</SectionTitle>
+          <p className="text-muted">Sync the server, see what people have asked for, and choose which households watch from it.</p>
+          <Link href="/settings/plex" className={`${BUTTON_QUIET} self-start`}>
+            Manage Plex
+          </Link>
+        </section>
+      )}
 
       <form action="/api/auth/signout" method="post">
         <button className={BUTTON_QUIET}>Sign out</button>

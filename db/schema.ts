@@ -475,6 +475,27 @@ export const plexItems = pgTable(
     (t) => [primaryKey({ columns: [t.householdId, t.titleId] })],
 );
 
+/** Something on the Plex server that could not be matched to a title. */
+export type PlexUnmatched = { kind: "movie" | "tv"; name: string; year: number | null };
+
+/** One read of the Plex server. Still going, or cut off, while `finishedAt` is empty. */
+export const plexSyncs = pgTable(
+    "plex_syncs",
+    {
+        id: id(),
+        startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+        finishedAt: timestamp("finished_at", { withTimezone: true }),
+        /** Why it failed, in words for an admin. */
+        error: text("error"),
+        onPlex: integer("on_plex").notNull().default(0),
+        added: integer("added").notNull().default(0),
+        removed: integer("removed").notNull().default(0),
+        requestsFulfilled: integer("requests_fulfilled").notNull().default(0),
+        unmatched: jsonb("unmatched").$type<PlexUnmatched[]>().notNull().default([]),
+    },
+    (t) => [index("plex_syncs_started_idx").on(t.startedAt)],
+);
+
 /** A request that a title be added to Plex. */
 export const requests = pgTable(
     "requests",

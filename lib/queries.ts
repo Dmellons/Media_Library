@@ -430,7 +430,7 @@ export async function serviceChoices(viewer: Viewer) {
 
 /** For search results: which of them already have a title row, and the viewer's status on each. */
 export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: "tmdb" | "igdb" | "bgg"; sourceId: string }[]) {
-    const out = new Map<string, { id: string; status: Status | null; tracked: boolean; where: Where }>();
+    const out = new Map<string, { id: string; status: Status | null; tracked: boolean; where: Where; refreshedAt: Date | null }>();
     if (keys.length === 0) return out;
     const rows = await db
         .select({
@@ -440,6 +440,7 @@ export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: "t
             sourceId: schema.titles.sourceId,
             status: schema.entries.status,
             entryId: schema.entries.id,
+            refreshedAt: schema.titles.refreshedAt,
         })
         .from(schema.titles)
         .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.titles.id), eq(schema.entries.userId, viewer.id)))
@@ -449,7 +450,7 @@ export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: "t
         )}${sql.raw(")")}`);
     const where = await whereFor(viewer, rows.map((r) => r.id));
     for (const r of rows) {
-        out.set(`${r.source}:${r.kind}:${r.sourceId}`, { id: r.id, status: r.status, tracked: r.entryId !== null, where: where.get(r.id) ?? EMPTY });
+        out.set(`${r.source}:${r.kind}:${r.sourceId}`, { id: r.id, status: r.status, tracked: r.entryId !== null, where: where.get(r.id) ?? EMPTY, refreshedAt: r.refreshedAt });
     }
     return out;
 }

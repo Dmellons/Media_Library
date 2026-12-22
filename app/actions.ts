@@ -6,12 +6,15 @@
 // here directly, so they work before the page's JavaScript has loaded.
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
 import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
 import { advance, canTrack, showProgress } from "@/lib/progress";
+import { plexConfigured } from "@/lib/plex";
+import { beginPlexSync, finishPlexSync } from "@/lib/plex-sync";
 import { getHousehold, getTitle } from "@/lib/queries";
 
 const text = (form: FormData, name: string) => {
@@ -200,6 +203,46 @@ export async function requestOnPlex(form: FormData) {
         .where(and(eq(schema.requests.userId, user.id), eq(schema.requests.titleId, title.id), eq(schema.requests.status, "open")))
         .limit(1);
     if (!open) await db.insert(schema.requests).values({ userId: user.id, titleId: title.id });
+    refreshAll();
+}
+
+/** Starts a sync and lets it carry on after the page has answered: a large library takes a while. */
+async function startPlexSync() {
+    if (!plexConfigured()) return;
+    const syncId = await beginPlexSync();
+    if (syncId) after(() => finishPlexSync(syncId));
+}
+
+export async function syncPlex() {
+    const user = await requireUser();
+    if (user.role !== "admin") return;
+    await startPlexSync();
+    refreshAll();
+}
+
+/** Says whether a household watches from the Plex server. */
+export async function setHouseholdPlex(form: FormData) {
+    const user = await requireUser();
+    const householdId = text(form, "householdId");
+    if (user.role !== "admin" || !/^[0-9a-f-]{36}$/i.test(householdId)) return;
+    const hasPlex = text(form, "on") === "true";
+    await db.transaction(async (tx) => {
+        await tx.update(schema.households).set({ hasPlex }).where(eq(schema.households.id, householdId));
+        if (!hasPlex) await tx.delete(schema.plexItems).where(eq(schema.plexItems.householdId, householdId));
+    });
+    if (hasPlex) await startPlexSync();
+    refreshAll();
+}
+
+/** Closes a request without the title being added. One that is added closes itself at the next sync. */
+export async function declineRequest(form: FormData) {
+    const user = await requireUser();
+    const requestId = text(form, "requestId");
+    if (user.role !== "admin" || !/^[0-9a-f-]{36}$/i.test(requestId)) return;
+    await db
+        .update(schema.requests)
+        .set({ status: "declined", resolvedAt: new Date() })
+        .where(and(eq(schema.requests.id, requestId), eq(schema.requests.status, "open")));
     refreshAll();
 }
 

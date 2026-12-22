@@ -15,7 +15,7 @@ is built, what is next, and what each remaining piece is waiting on.
 | Season (`/title/…/season/…`) | Every episode with its date and length; open one for the still, synopsis, director, writers, guests and "Watched up to here". |
 | Discover (`/discover`) | One search over TMDB and IGDB showing Owned and Streaming on / Included with; add to queue. |
 | Shelf (`/shelf`) | The household's copies by section, with a player-count filter for board games. |
-| Settings (`/settings`) | The household's services, name and country; sign out. |
+| Settings (`/settings`) | The household's services, name and country; sign out. Admins also get Plex (`/settings/plex`). |
 
 Behind them: `lib/catalog.ts` creates and refreshes titles and writes
 `availability` and `availability_events`; `lib/gamepass.ts` reads the Game Pass
@@ -42,8 +42,14 @@ Decisions made while building, easy to change:
    (every board game until BGG is connected) is saved with just a name and shows
    on the Shelf as "Not matched to a title yet". Still to do: matching those
    later, and box sets (one code, several films).
-2. **Plex sync** into `plex_items`, and an admin view of open requests.
-   Needs the Plex server address and token in `.env`.
+2. **Plex sync: built** (`lib/plex*.ts`, Settings > Plex for admins). The daily
+   job or "Sync now" reads every film and show library on the server, matches
+   items by TMDB id (or IMDb / TheTVDB id through TMDB), and makes `plex_items`
+   match for each household marked `has_plex`. Open requests close when their
+   title arrives. A failed or empty read changes nothing. Titles only on Plex
+   are saved with a name and year; the daily job fills them in after the ones
+   people track. Still to do: watched state from Plex, and a link that opens a
+   title in Plex.
 3. **Board games and plays.** Search and details from BoardGameGeek, a play log,
    game night. Waiting on `BGG_API_TOKEN`.
 4. **Suggestions with feedback.** Needs a decision on what generates them.
@@ -54,5 +60,4 @@ Decisions made while building, easy to change:
 
 - `OMDB_API_KEY` in `.env` for Rotten Tomatoes scores (free, 1,000 reads a day: omdbapi.com/apikey.aspx).
 - Which Paramount service the household has: untick "Provider 531" in Settings and pick the right one from the list.
-- `CRON_SECRET` in `.env` and the timer line in `deploy/README.md`.
 - Whether sign-ups stay open.

@@ -178,6 +178,17 @@ export async function tmdbAvailability(kind: TmdbKind, sourceId: string, region:
     return regionalAvailability(raw, [region]);
 }
 
+/** The TMDB id of a film or show known only by its IMDb or TheTVDB id. Null when TMDB has no match. */
+export async function tmdbFind(kind: TmdbKind, ids: { imdb?: string; tvdb?: string }): Promise<string | null> {
+    for (const [id, source] of [[ids.imdb, "imdb_id"], [ids.tvdb, "tvdb_id"]]) {
+        if (!id) continue;
+        const found = await tmdb<{ movie_results?: { id: number }[]; tv_results?: { id: number }[] }>(`/find/${encodeURIComponent(id)}?external_source=${source}`);
+        const hit = (kind === "movie" ? found.movie_results : found.tv_results)?.[0];
+        if (hit) return String(hit.id);
+    }
+    return null;
+}
+
 /** Every streaming service TMDB knows in a region, most used first. */
 export async function tmdbProviderList(region: string): Promise<ProviderRef[]> {
     const seen = new Map<number, ProviderRef & { priority: number }>();

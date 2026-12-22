@@ -67,12 +67,14 @@ export async function searchEverything(user: Pick<CurrentUser, "id" | "household
     const gamePassIds = catalogue ? await gamePassProviderIds() : {};
 
     const results = await Promise.all(
-        base.map(async (r): Promise<SearchResult> => {
+        base.map(async (found): Promise<SearchResult> => {
+            let r = found;
             const hit = known.get(`${r.source}:${r.kind}:${r.sourceId}`);
             if (hit) {
-                return { ...r, titleId: hit.id, tracked: hit.tracked, status: hit.status, copies: hit.where.copies, onPlex: hit.where.onPlex, services: subscriptionServices(hit.where) };
+                r = { ...r, titleId: hit.id, tracked: hit.tracked, status: hit.status, copies: hit.where.copies, onPlex: hit.where.onPlex, services: subscriptionServices(hit.where) };
+                if (hit.refreshedAt) return r;
             }
-            // New to the app: ask the source where it is right now.
+            // New to the app, or saved from Plex and never read: ask the source where it is right now.
             if (r.source === "tmdb" && (r.kind === "movie" || r.kind === "tv")) {
                 const rows = await tmdbAvailability(r.kind, r.sourceId, household.region).catch(() => []);
                 const services = new Map<number, ServiceBadge>();

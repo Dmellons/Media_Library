@@ -103,6 +103,11 @@ Done:
   `lib/game-names.ts`): Steam, PlayStation, a pasted Xbox order history, or a
   list of discs. No migration. Tested against stand-in stores only. The
   PlayStation code a person pastes signs in to their account: never store or log it.
+- The read API for Jarvis is `GET /api/read/watchlist` (`lib/read-api.ts`,
+  `docs/read-api.md`), in the format of Watchlist's own so Jarvis needs only a
+  new address and `READ_API_TOKEN`. No migration. Do not rename or remove its
+  fields. Tested on invented data with the client code from Watchlist's
+  `docs/jarvis-handover.md`, not yet with Jarvis itself.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

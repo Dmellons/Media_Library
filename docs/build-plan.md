@@ -75,7 +75,9 @@ Decisions made while building, easy to change:
    adds only what is new. Tried only against `scripts/fake-tmdb.mjs`, not yet
    against the real stores.
 6. **Friends and shared ratings.**
-7. **The read API for Jarvis**, a security policy header, then cut over.
+7. **The read API for Jarvis: built** (`GET /api/read/watchlist`, `docs/read-api.md`).
+   It answers in the format of Watchlist's read API, so Jarvis needs only a new
+   address and token. Still to do: a security policy header, then cut over.
 
 ## Waiting on David
 

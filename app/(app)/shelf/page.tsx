@@ -128,7 +128,7 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
             : "Nothing here yet. Scan a barcode, or search for a title and choose “Add a copy”."}
         </Empty>
       ) : (
-        <ul className="grid gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
           {rows.map(({ first: c, formats }) => {
             const name = c.name ?? c.label ?? "Unidentified";
             const played = c.titleId ? plays.get(c.titleId) : undefined;

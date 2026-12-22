@@ -108,6 +108,12 @@ Done:
   new address and `READ_API_TOKEN`. No migration. Do not rename or remove its
   fields. Tested on invented data with the client code from Watchlist's
   `docs/jarvis-handover.md`, not yet with Jarvis itself.
+- Getting around on a phone: the tab bar has Search in the middle
+  (`components/search.tsx`), which finds the person's own titles as they type
+  (`GET /api/find`, `findTitles` in `lib/queries.ts`) and hands anything else to
+  Discover. The header stays in view, with a back button on screens that are not
+  tabs (`lib/parent.ts`) and a menu behind the avatar for scan, import, settings
+  and Plex. No migration. Tested in an emulated iPhone, not yet on a real one.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

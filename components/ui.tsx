@@ -1,4 +1,8 @@
 // Small shared pieces. Their looks come from the tokens in app/globals.css.
+//
+// A grid that is one column on a phone needs `grid-cols-1`: without it a long
+// title cut off with `truncate` makes the page wider than the screen, and the
+// tab bar at the bottom goes out of view with it.
 import Link from "next/link";
 import type { ServiceBadge } from "@/lib/queries";
 import { ServiceLogo } from "./service-logo";

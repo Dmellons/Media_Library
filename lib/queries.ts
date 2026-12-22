@@ -4,10 +4,11 @@
 // see: their own entries, and their household's copies, services and Plex.
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
-import { copyLabel, type Kind, type Scope, type Status } from "./labels";
+import { findWords, type FoundTitle } from "./find";
+import { copyLabel, metaLine, STATUS_LABELS, type Kind, type Scope, type Status } from "./labels";
 import { showProgress, type ShowProgress } from "./progress";
 import type { ReadEntry } from "./read-api";
 
@@ -185,6 +186,42 @@ export async function libraryRows(
         .limit((opts.limit ?? LIBRARY_PAGE) + 1);
     const where = await whereFor(viewer, rows.map((r) => r.id));
     return rows.map((r) => ({ ...r, where: where.get(r.id) ?? EMPTY }));
+}
+
+/**
+ * Titles matching what someone is typing: everything in their own library,
+ * whatever its status, and everything their household owns or has on Plex.
+ */
+export async function findTitles(viewer: Viewer, query: string, limit = 12): Promise<FoundTitle[]> {
+    const words = findWords(query);
+    if (words.length === 0) return [];
+    // The database's side of findWords(): no accents or apostrophes, other punctuation as single spaces.
+    const plain = sql`regexp_replace(lower(regexp_replace(normalize(${schema.titles.name}, NFD), ${"[\u0300-\u036f'’]"}, '', 'g')), '[^[:alnum:]]+', ' ', 'g')`;
+    const mineToSee = or(
+        sql`${schema.entries.id} is not null`,
+        exists(db.select({ one: sql`1` }).from(schema.copies).where(and(eq(schema.copies.titleId, schema.titles.id), eq(schema.copies.householdId, viewer.householdId)))),
+        exists(db.select({ one: sql`1` }).from(schema.plexItems).where(and(eq(schema.plexItems.titleId, schema.titles.id), eq(schema.plexItems.householdId, viewer.householdId)))),
+    );
+    const rows = await db
+        .select({ ...titleColumns, status: schema.entries.status })
+        .from(schema.titles)
+        .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.titles.id), eq(schema.entries.userId, viewer.id)))
+        .where(and(mineToSee, ...words.map((word) => sql`${plain} like ${`%${word}%`}`)))
+        // Names that start with the query, then names with a word that does, then the rest.
+        .orderBy(
+            sql`case when ltrim(${plain}) like ${`${words.join(" ")}%`} then 0 when ' ' || ${plain} like ${`% ${words[0]}%`} then 1 else 2 end`,
+            sql`${schema.entries.id} is null`,
+            schema.titles.name,
+        )
+        .limit(limit);
+    const where = await whereFor(viewer, rows.map((r) => r.id));
+    return rows.map((r) => ({
+        id: r.id,
+        name: r.name,
+        posterUrl: r.posterUrl,
+        meta: metaLine(r),
+        note: [r.status && STATUS_LABELS[r.status], whereLine(where.get(r.id) ?? EMPTY)].filter(Boolean).join(" · "),
+    }));
 }
 
 // ---------------------------------------------------------------------------

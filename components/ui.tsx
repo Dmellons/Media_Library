@@ -76,10 +76,9 @@ export function ServiceBadges({ services, names = false }: { services: ServiceBa
   );
 }
 
-export function Tag({ tone = "owned", children }: { tone?: "owned" | "plex" | "service"; children: React.ReactNode }) {
+export function Tag({ tone = "owned", children }: { tone?: "owned" | "service"; children: React.ReactNode }) {
   const tones = {
     owned: "bg-owned-bg text-owned-fg",
-    plex: "bg-[#2e333d] text-ink",
     service: "bg-accent text-on-accent",
   };
   return <span className={`inline-block rounded-md px-2.5 py-1 text-[13px] font-semibold ${tones[tone]}`}>{children}</span>;

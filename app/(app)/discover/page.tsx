@@ -57,10 +57,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
           <ul className="flex flex-col gap-2.5">
             {outcome.results.map((r) => {
               const isGame = r.kind === "video_game";
-              const owned = [
-                ...new Set(r.copies.map(copyLabel)),
-                ...(r.onPlex ? ["Plex"] : []),
-              ];
+              const owned = [...new Set(r.copies.map(copyLabel))];
               return (
                 <li key={`${r.source}:${r.kind}:${r.sourceId}`} className={`${CARD} flex flex-col gap-3 p-3 md:flex-row md:items-center md:gap-5 md:p-4`}>
                   <Link href={openHref(r)} prefetch={false} className="flex min-w-0 flex-1 items-center gap-3 md:gap-5">

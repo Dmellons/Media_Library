@@ -8,7 +8,7 @@ import { gamePassProviderIds } from "./catalog";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
 import { searchGames } from "./igdb";
 import type { Kind, Status } from "./labels";
-import { getHousehold, knownTitles, subscriptionServices, type CopyBadge, type ServiceBadge } from "./queries";
+import { getHousehold, knownTitles, PLEX_SERVICE, subscriptionServices, type CopyBadge, type ServiceBadge } from "./queries";
 import { searchTmdb, tmdbAvailability } from "./tmdb";
 
 export type SearchResult = {
@@ -88,7 +88,8 @@ export async function searchEverything(user: Pick<CurrentUser, "id" | "household
                         mine: isMine("tmdb", String(row.provider.tmdbId)),
                     });
                 }
-                return { ...r, services: [...services.values()].sort((a, b) => Number(b.mine) - Number(a.mine)) };
+                const listed = [...services.values()].sort((a, b) => Number(b.mine) - Number(a.mine));
+                return { ...r, services: r.onPlex ? [PLEX_SERVICE, ...listed] : listed };
             }
             if (r.kind === "video_game" && catalogue) {
                 const services = tiersFor(catalogue, r.name).map((tier) => ({

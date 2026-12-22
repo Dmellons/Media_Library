@@ -96,6 +96,8 @@ Done:
   `PLEX_SERVER_BASE_URL` and `PLEX_TOKEN`. Needs migration `0004_plex_syncs`: run
   `npm run db:migrate` before restarting on this code. Tested against
   `scripts/fake-plex.mjs` only, not yet the real server.
+  A title on Plex lists it first under "Streaming on" (`PLEX_SERVICE` in
+  `lib/queries.ts`); TMDB's own "Plex" is shown as "Plex free channels".
 - Game import at `/shelf/import` (`components/game-import.tsx`,
   `app/import-actions.ts`, `lib/game-import.ts`, `lib/stores.ts`,
   `lib/game-names.ts`): Steam, PlayStation, a pasted Xbox order history, or a

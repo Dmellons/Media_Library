@@ -108,6 +108,12 @@ export type TmdbDetails = {
 };
 
 type RawProvider = { provider_id: number; provider_name: string; logo_path?: string | null };
+/**
+ * TMDB also lists Plex, meaning the free channels Plex runs for everyone. Under
+ * its own name it would read as "on our Plex server".
+ */
+const providerName = (p: RawProvider) => (/^plex\b/i.test(p.provider_name) ? "Plex free channels" : p.provider_name);
+
 type RawWatchProviders = { results?: Record<string, Partial<Record<"flatrate" | "free" | "ads" | "rent" | "buy", RawProvider[]>>> };
 type RawDetails = RawTmdbAbout & {
     title?: string;
@@ -146,7 +152,7 @@ function regionalAvailability(raw: RawWatchProviders | undefined, regions: strin
                     type,
                     provider: {
                         tmdbId: p.provider_id,
-                        name: p.provider_name,
+                        name: providerName(p),
                         logoUrl: p.logo_path ? `${IMG}/w92${p.logo_path}` : null,
                     },
                 });
@@ -226,7 +232,7 @@ export async function tmdbProviderList(region: string): Promise<ProviderRef[]> {
             if (seen.has(p.provider_id)) continue;
             seen.set(p.provider_id, {
                 tmdbId: p.provider_id,
-                name: p.provider_name,
+                name: providerName(p),
                 logoUrl: p.logo_path ? `${IMG}/w92${p.logo_path}` : null,
                 priority: p.display_priorities?.[region] ?? 999,
             });

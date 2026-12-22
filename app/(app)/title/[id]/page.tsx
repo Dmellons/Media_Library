@@ -2,15 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { addCopy, removeCopy, removeEntry, requestOnPlex, saveReview, setProgress, setRating, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
+import { AboutFacts, CastRow, Screenshots, SeasonList } from "@/components/about";
 import { Poster } from "@/components/poster";
 import { Sheet } from "@/components/sheet";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, SectionTitle, ServiceBadges, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { refreshIfStale } from "@/lib/catalog";
-import { FORMATS_BY_KIND, FORMAT_LABELS, STATUSES, STATUS_LABELS, metaLine } from "@/lib/labels";
+import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
+import { FORMATS_BY_KIND, FORMAT_LABELS, STATUSES, STATUS_LABELS, dateLabel, metaLine } from "@/lib/labels";
 import { showProgress } from "@/lib/progress";
-import { firstName, getHousehold, getTitle, subscriptionServices, titlePage } from "@/lib/queries";
+import { firstName, getHousehold, getTitle, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
 
 export async function generateMetadata({ params }: PageProps<"/title/[id]">): Promise<Metadata> {
   const title = await getTitle((await params).id);
@@ -24,12 +25,20 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   // Bring in anything the source has changed since yesterday before showing it.
   if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
 
-  const [{ entry, others, where, request }, household] = await Promise.all([titlePage(user, title.id), getHousehold(user.householdId)]);
+  const [{ entry, others, where, request }, household, seasons] = await Promise.all([
+    titlePage(user, title.id),
+    getHousehold(user.householdId),
+    title.kind === "tv" ? titleSeasons(title.id) : [],
+  ]);
+  const about = title.about ?? {};
   const services = subscriptionServices(where);
   const paid = [...new Map(where.services.filter((s) => s.type === "rent" || s.type === "buy").map((s) => [s.name, s])).values()];
   const isGame = title.kind === "video_game" || title.kind === "board_game";
   const progress = title.kind === "tv" && entry ? showProgress(entry, title.details.seasonEpisodes) : null;
   const tracking = title.kind === "tv" && (entry?.status === "in_progress" || entry?.status === "paused");
+  const next = tracking ? progress?.next : null;
+  const nextEpisode = next && (await seasonWithEpisodes(title, next.season))?.episodes.find((e) => e.number === next.episode);
+  const makers = title.kind === "video_game" ? about.developers : (about.crew?.[0]?.names ?? about.networks);
   const hidden = <input type="hidden" name="titleId" value={title.id} />;
 
   return (
@@ -38,11 +47,21 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         <Poster name={title.name} url={title.posterUrl} sizes="(min-width: 768px) 200px, 112px" className="w-28 self-start rounded-[10px] md:w-[200px]" showName priority />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h1 className="font-display text-2xl leading-tight font-bold md:text-[40px]">{title.name}</h1>
-          <p className="text-muted">{metaLine(title)}</p>
+          <p className="text-muted">
+            {metaLine(title)}
+            {about.ageRatings?.[household.region] && (
+              <>
+                {" · "}
+                <span className="whitespace-nowrap">{about.ageRatings[household.region]}</span>
+              </>
+            )}
+          </p>
           {title.genres.length > 0 && <p className="text-[13px] text-ink-soft">{title.genres.slice(0, 4).join(" · ")}</p>}
           {title.kind === "video_game" && title.details.platforms?.length ? (
             <p className="text-[13px] text-muted">{title.details.platforms.slice(0, 6).join(", ")}</p>
           ) : null}
+          {makers?.length ? <p className="text-[13px] text-muted">{makers.slice(0, 2).join(", ")}</p> : null}
+          {about.tagline && <p className="mt-2 hidden text-ink-soft italic md:block">{about.tagline}</p>}
           {title.overview && <p className="mt-2 hidden max-w-prose text-ink-soft md:block">{title.overview}</p>}
         </div>
       </header>
@@ -126,6 +145,12 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
                     ? `Watched up to season ${entry.season}${entry.episode ? `, episode ${entry.episode}` : ""}`
                     : "Not started"}
               </div>
+              {nextEpisode && (
+                <div className="text-ink-soft">
+                  {nextEpisode.name}
+                  {nextEpisode.airDate && <span className="text-[13px] text-muted"> · {dateLabel(nextEpisode.airDate)}</span>}
+                </div>
+              )}
               {progress && (
                 <>
                   <div className="text-[13px] text-muted">
@@ -251,6 +276,31 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </div>
       </section>
 
+      {(title.overview || about.storyline || about.trailerUrl) && (
+        // A wide screen has the synopsis in the header, so there this holds only what is left.
+        <section className={`flex flex-col gap-3 ${about.storyline || about.trailerUrl ? "" : "md:hidden"}`}>
+          <SectionTitle>About</SectionTitle>
+          {about.tagline && <p className="text-ink-soft italic md:hidden">{about.tagline}</p>}
+          {title.overview && <p className="text-ink-soft md:hidden">{title.overview}</p>}
+          {about.trailerUrl && (
+            <a href={about.trailerUrl} target="_blank" rel="noreferrer" className={`${BUTTON_QUIET} self-start`}>
+              ▶ Watch the trailer
+            </a>
+          )}
+          {about.storyline && (
+            <details className={`${CARD} max-w-prose px-4`}>
+              <summary className="min-h-12 cursor-pointer py-3 font-medium">Storyline (may contain spoilers)</summary>
+              <p className="pb-4 whitespace-pre-line text-ink-soft">{about.storyline}</p>
+            </details>
+          )}
+        </section>
+      )}
+
+      {seasons.length > 0 && <SeasonList titleId={title.id} seasons={seasons} position={entry} />}
+      {about.cast && <CastRow cast={about.cast} />}
+      {about.screenshots && <Screenshots urls={about.screenshots} name={title.name} />}
+      <AboutFacts title={title} region={household.region} />
+
       {others.length > 0 && (
         <section className="flex flex-col gap-3">
           <SectionTitle>In {household.name}</SectionTitle>
@@ -265,13 +315,6 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
               </li>
             ))}
           </ul>
-        </section>
-      )}
-
-      {title.overview && (
-        <section className="flex flex-col gap-3 md:hidden">
-          <SectionTitle>About</SectionTitle>
-          <p className="text-ink-soft">{title.overview}</p>
         </section>
       )}
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { advance, showProgress } from "./progress";
+import { advance, canTrack, hasWatched, showProgress } from "./progress";
 
 test("nothing watched yet starts at season 1, episode 1", () => {
     assert.deepEqual(showProgress({ season: null, episode: null }, [10, 8]), { next: { season: 1, episode: 1 }, watched: 0, total: 18 });
@@ -30,4 +30,20 @@ test("advance steps one episode and reports the finish", () => {
     assert.deepEqual(advance({ season: null, episode: null }, [2, 1]), { season: 1, episode: 1, finished: false });
     assert.deepEqual(advance({ season: 1, episode: 2 }, [2, 1]), { season: 2, episode: 1, finished: true });
     assert.deepEqual(advance({ season: 1, episode: 4 }, undefined), { season: 1, episode: 5, finished: false });
+});
+
+test("specials, missing episodes and seasons numbered by year cannot be tracked", () => {
+    assert.equal(canTrack(2, 8, [10, 8]), true);
+    assert.equal(canTrack(2, 9, [10, 8]), false);
+    assert.equal(canTrack(0, 1, [10, 8]), false);
+    assert.equal(canTrack(2003, 1, [10, 8]), false);
+});
+
+test("episodes up to the last one watched count as watched", () => {
+    const at = { season: 2, episode: 3 };
+    assert.equal(hasWatched(at, 1, 10), true);
+    assert.equal(hasWatched(at, 2, 3), true);
+    assert.equal(hasWatched(at, 2, 4), false);
+    assert.equal(hasWatched(at, 0, 1), false);
+    assert.equal(hasWatched({ season: null, episode: null }, 1, 1), false);
 });

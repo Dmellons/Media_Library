@@ -1,7 +1,9 @@
-// scripts/fake-tmdb.mjs — a stand-in for TMDB and for UPCitemdb's barcode
-// lookup, for trying search, title pages and scanning where the real ones
-// cannot be reached. Start it, then run the app with
-// TMDB_BASE_URL=http://localhost:4010/3, any TMDB_READ_ACCESS_TOKEN, and
+// scripts/fake-tmdb.mjs — a stand-in for TMDB, for IGDB and for UPCitemdb's
+// barcode lookup, for trying search, title pages and scanning where the real
+// ones cannot be reached. Names and plots in it are invented. Start it, then
+// run the app with TMDB_BASE_URL=http://localhost:4010/3, any
+// TMDB_READ_ACCESS_TOKEN, IGDB_BASE_URL=http://localhost:4010/igdb, any
+// IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, and
 // UPCITEMDB_BASE_URL=http://localhost:4010.
 //
 //   node scripts/fake-tmdb.mjs
@@ -15,6 +17,51 @@ const TITLES = {
     "movie/624860": { title: "The Matrix Resurrections", release_date: "2021-12-16", runtime: 148, flatrate: [15] },
     "tv/1396": { name: "Breaking Bad", first_air_date: "2008-01-20", number_of_seasons: 2, number_of_episodes: 20, seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 1, episode_count: 7 }, { season_number: 2, episode_count: 13 }], episode_run_time: [47], status: "Ended", flatrate: [8] },
 };
+TITLES["movie/693134"] = { title: "Dune: Part Two", release_date: "2024-02-27", runtime: 166, flatrate: [1899] };
+TITLES["tv/126308"] = { name: "Shōgun", first_air_date: "2024-02-27", number_of_seasons: 2, number_of_episodes: 12, seasons: [{ season_number: 0, episode_count: 2 }, { season_number: 1, episode_count: 10 }, { season_number: 2, episode_count: 2 }], episode_run_time: [], status: "Returning Series", flatrate: [15] };
+
+const people = (n) => Array.from({ length: n }, (_, i) => ({ name: `Actor Number${i + 1}`, order: i, profile_path: i % 4 === 3 ? null : `/face${i}.jpg` }));
+const VIDEOS = { results: [{ site: "YouTube", type: "Trailer", official: true, key: "stand-in" }] };
+const EXTRAS = {
+    movie: {
+        tagline: "A stand-in tagline.", original_language: "en", production_countries: [{ iso_3166_1: "US" }], production_companies: [{ name: "Stand-in Pictures" }, { name: "Second Studio" }],
+        belongs_to_collection: { name: "Stand-in Collection" }, budget: 63000000, revenue: 463517383, vote_average: 8.217, vote_count: 26012, imdb_id: "tt0000001", homepage: "", videos: VIDEOS,
+        credits: { cast: people(9).map((p, i) => ({ ...p, character: `Character ${i + 1}` })), crew: [{ name: "Dana Director", job: "Director" }, { name: "Wren Writer", job: "Screenplay" }, { name: "Mo Music", job: "Original Music Composer" }] },
+        release_dates: { results: [{ iso_3166_1: "US", release_dates: [{ type: 5, certification: "NR" }, { type: 3, certification: "R" }] }] },
+    },
+    tv: {
+        tagline: "", original_language: "ja", origin_country: ["US", "JP"], production_companies: [{ name: "Stand-in Television" }], networks: [{ name: "Example Network" }], created_by: [{ name: "Casey Creator" }, { name: "Robin Creator" }],
+        vote_average: 8.4, vote_count: 1203, external_ids: { imdb_id: "tt0000002" }, homepage: "https://example.com/show", videos: VIDEOS, last_air_date: "2024-04-23",
+        next_episode_to_air: { season_number: 2, episode_number: 1, name: "A Return", air_date: "2099-01-05" },
+        aggregate_credits: { cast: people(9).map((p, i) => ({ ...p, roles: [{ character: `Character ${i + 1}`, episode_count: 10 - i }], total_episode_count: 10 - i })) },
+        content_ratings: { results: [{ iso_3166_1: "US", rating: "TV-MA" }] },
+    },
+};
+const seasonsOf = (t) => t.seasons?.map((s) => ({ name: s.season_number ? `Season ${s.season_number}` : "Specials", overview: s.season_number ? "A stand-in season overview." : "", air_date: `${2023 + s.season_number}-02-27`, poster_path: null, ...s }));
+const episodesOf = (season) => Array.from({ length: season.episode_count }, (_, i) => ({
+    episode_number: i + 1, name: i === 4 ? "An Episode With a Rather Longer Name Than the Others" : `Stand-in Episode ${i + 1}`, overview: "A stand-in synopsis, long enough to wrap onto a second line on a phone.",
+    air_date: season.season_number === 2 ? (i ? null : "2099-01-05") : `2024-03-${String(i + 1).padStart(2, "0")}`, runtime: 52 + i, still_path: `/still${i}.jpg`, episode_type: i + 1 === season.episode_count ? "finale" : "standard", vote_average: 8.1, vote_count: 40,
+    crew: [{ name: "Dana Director", job: "Director" }, { name: "Wren Writer", job: "Writer" }], guest_stars: [{ name: "Gale Guest", character: "The Visitor", order: 1, profile_path: null }],
+}));
+
+const game = (id, name) => ({
+    id, name, summary: "A stand-in summary.", storyline: "A stand-in storyline.\n\nWith a second paragraph.", first_release_date: 1600300800, cover: { image_id: "cover" }, genres: [{ name: "Indie" }, { name: "Role-playing (RPG)" }], platforms: [{ name: "PC (Microsoft Windows)" }, { name: "Nintendo Switch" }],
+    total_rating: 91.6, total_rating_count: 1510, url: "https://www.igdb.com/games/stand-in", involved_companies: [{ developer: true, publisher: true, company: { name: "Example Games" } }, { developer: false, publisher: true, company: { name: "Example Publishing" } }],
+    game_modes: [{ name: "Single player" }], player_perspectives: [{ name: "Bird view / Isometric" }], themes: [{ name: "Action" }, { name: "Fantasy" }], collections: [{ name: "Stand-in Series" }], game_engines: [{ name: "Example Engine" }], dlcs: [{ name: "The Stand-in Expansion" }],
+    age_ratings: [{ organization: { name: "ESRB" }, rating_category: { rating: "T" } }, { organization: { name: "PEGI" }, rating_category: { rating: "12" } }],
+    release_dates: [{ date: 1600300800, platform: { name: "PC (Microsoft Windows)" } }, { date: 1600300800, platform: { name: "Nintendo Switch" } }, { date: 1628812800, platform: { name: "Xbox Series X|S" } }],
+    screenshots: [{ image_id: "shot1" }, { image_id: "shot2" }, { image_id: "shot3" }], videos: [{ name: "Launch Trailer", video_id: "stand-in" }], websites: [{ url: "https://example.com/game", type: { type: "Official Website" } }, { url: "https://store.steampowered.com/app/1", type: { type: "Steam" } }],
+});
+const GAMES = [game(113112, "Hades"), game(17000, "Stardew Valley")];
+/** Enough of IGDB's query language for lib/igdb.ts: a search, or a game by id. */
+function igdb(endpoint, query) {
+    if (endpoint === "oauth2/token") return { access_token: "stand-in", expires_in: 3600 };
+    const id = Number(query.match(/where (?:game_)?id = \(?(\d+)/)?.[1]);
+    if (endpoint === "game_time_to_beats") return id === 113112 ? [{ id: 1, hastily: 72000, normally: 90000, completely: 340000 }] : [];
+    const wanted = query.match(/search "([^"]*)"/)?.[1].toLowerCase();
+    return GAMES.filter((g) => (wanted === undefined ? g.id === id : g.name.toLowerCase().includes(wanted)));
+}
+
 const providersOf = (t) => ({
     results: { US: { flatrate: (t.flatrate ?? []).map((id) => PROVIDERS.find((p) => p.provider_id === id)), rent: (t.rent ?? []).map((id) => PROVIDERS.find((p) => p.provider_id === id)) } },
 });
@@ -25,8 +72,13 @@ const PRODUCTS = {
     "0630509627475": { title: "Wingspan Board Game", category: "Toys & Games > Games > Board Games" },
 };
 
-createServer((req, res) => {
+createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
+    if (url.pathname.startsWith("/igdb/")) {
+        let query = "";
+        for await (const chunk of req) query += chunk;
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(igdb(url.pathname.slice(6), query)));
+    }
     if (url.pathname === "/prod/trial/lookup") {
         const code = (url.searchParams.get("upc") ?? "").padStart(13, "0");
         const product = PRODUCTS[code];
@@ -47,9 +99,12 @@ createServer((req, res) => {
     if (/^watch\/providers\/(movie|tv)$/.test(path)) return send({ results: PROVIDERS });
     const watch = path.match(/^((?:movie|tv)\/\d+)\/watch\/providers$/);
     if (watch && TITLES[watch[1]]) return send(providersOf(TITLES[watch[1]]));
+    const season = path.match(/^(tv\/\d+)\/season\/(\d+)$/);
+    const listed = season && seasonsOf(TITLES[season[1]] ?? {})?.find((s) => s.season_number === Number(season[2]));
+    if (listed) return send({ ...listed, episodes: episodesOf(listed) });
     if (TITLES[path]) {
         const t = TITLES[path];
-        return send({ ...t, overview: "A stand-in overview.", genres: [{ name: "Science Fiction" }], poster_path: null, backdrop_path: null, "watch/providers": providersOf(t) });
+        return send({ ...EXTRAS[path.split("/")[0]], ...t, seasons: seasonsOf(t), overview: "A stand-in overview.", genres: [{ name: "Science Fiction" }], poster_path: null, backdrop_path: null, "watch/providers": providersOf(t) });
     }
     send({ status_message: "Not found" }, 404);
 }).listen(4010, () => console.log("Stand-in TMDB on http://localhost:4010/3"));

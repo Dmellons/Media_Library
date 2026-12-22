@@ -11,7 +11,7 @@ import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
 import { PHYSICAL_FORMATS, STATUSES, type Status } from "@/lib/labels";
-import { advance } from "@/lib/progress";
+import { advance, canTrack, showProgress } from "@/lib/progress";
 import { getHousehold, getTitle } from "@/lib/queries";
 
 const text = (form: FormData, name: string) => {
@@ -109,6 +109,18 @@ export async function watchedNext(form: FormData) {
     const next = advance({ season: entry?.season ?? null, episode: entry?.episode ?? null }, title.details.seasonEpisodes);
     const status: Status = next.finished ? "finished" : "in_progress";
     await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), season: next.season, episode: next.episode });
+    refreshAll();
+}
+
+/** "Watched up to here", from an episode in a season's list. */
+export async function watchedThrough(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    const position = { season: Number(text(form, "season")), episode: Number(text(form, "episode")) };
+    if (!title || title.kind !== "tv" || !Number.isInteger(position.season) || !Number.isInteger(position.episode)) return;
+    if (!canTrack(position.season, position.episode, title.details.seasonEpisodes)) return;
+    const status: Status = showProgress(position, title.details.seasonEpisodes)?.next === null ? "finished" : "in_progress";
+    await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), ...position });
     refreshAll();
 }
 

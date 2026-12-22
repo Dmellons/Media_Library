@@ -1,5 +1,7 @@
 // lib/tmdb.ts — The Movie Database: search, details and where-to-watch.
 import "server-only";
+import type { Episode, TitleAbout } from "@/db/schema";
+import { episodeFrom, seasonsFrom, tmdbAbout, type RawEpisode, type RawTmdbAbout, type SeasonSummary } from "./about";
 
 // TMDB_BASE_URL exists so tests can point the client at a local stand-in.
 const BASE = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
@@ -73,12 +75,15 @@ export type TmdbDetails = {
     genres: string[];
     runtimeMinutes: number | null;
     details: { seasons?: number; episodes?: number; showStatus?: string; seasonEpisodes?: number[] };
+    about: TitleAbout;
+    /** Every season, specials included. Empty for a film. */
+    seasons: SeasonSummary[];
     availability: RegionalAvailability[];
 };
 
 type RawProvider = { provider_id: number; provider_name: string; logo_path?: string | null };
 type RawWatchProviders = { results?: Record<string, Partial<Record<"flatrate" | "free" | "ads" | "rent" | "buy", RawProvider[]>>> };
-type RawDetails = {
+type RawDetails = RawTmdbAbout & {
     title?: string;
     name?: string;
     release_date?: string;
@@ -92,7 +97,6 @@ type RawDetails = {
     last_episode_to_air?: { runtime?: number | null } | null;
     number_of_seasons?: number;
     number_of_episodes?: number;
-    seasons?: { season_number: number; episode_count: number }[];
     status?: string;
     "watch/providers"?: RawWatchProviders;
 };
@@ -126,9 +130,15 @@ function regionalAvailability(raw: RawWatchProviders | undefined, regions: strin
     return out;
 }
 
+/** The extra reads TMDB will fold into one request for a title. */
+const APPEND = {
+    movie: "credits,release_dates,videos,watch/providers",
+    tv: "aggregate_credits,content_ratings,external_ids,videos,watch/providers",
+};
+
 /** Everything we keep about a movie or show, including where it can be watched in each region asked for. */
 export async function tmdbDetails(kind: TmdbKind, sourceId: string, regions: string[]): Promise<TmdbDetails> {
-    const d = await tmdb<RawDetails>(`/${kind}/${encodeURIComponent(sourceId)}?append_to_response=watch/providers`);
+    const d = await tmdb<RawDetails>(`/${kind}/${encodeURIComponent(sourceId)}?append_to_response=${APPEND[kind]}`);
     const date = (kind === "movie" ? d.release_date : d.first_air_date) || null;
     const runtime = kind === "movie" ? d.runtime : (d.episode_run_time?.[0] ?? d.last_episode_to_air?.runtime);
     // Season 0 is "Specials"; progress counts the numbered seasons only.
@@ -150,8 +160,16 @@ export async function tmdbDetails(kind: TmdbKind, sourceId: string, regions: str
             kind === "tv"
                 ? { seasons: d.number_of_seasons, episodes: d.number_of_episodes, showStatus: d.status, seasonEpisodes }
                 : {},
+        about: tmdbAbout(kind, d, regions),
+        seasons: kind === "tv" ? seasonsFrom(d.seasons) : [],
         availability: regionalAvailability(d["watch/providers"], regions),
     };
+}
+
+/** The episodes of one season, in order. */
+export async function tmdbEpisodes(sourceId: string, season: number): Promise<Episode[]> {
+    const d = await tmdb<{ episodes?: RawEpisode[] }>(`/tv/${encodeURIComponent(sourceId)}/season/${season}`);
+    return (d.episodes ?? []).map(episodeFrom).sort((a, b) => a.number - b.number);
 }
 
 /** Where one search result can be watched, without the rest of its details. */

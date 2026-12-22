@@ -4,7 +4,7 @@
 // see: their own entries, and their household's copies, services and Plex.
 import "server-only";
 import { cache } from "react";
-import { and, desc, eq, gt, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import type { Kind, Scope, Status } from "./labels";
@@ -290,6 +290,31 @@ export async function getTitle(titleId: string) {
     if (!/^[0-9a-f-]{36}$/i.test(titleId)) return null;
     const [title] = await db.select().from(schema.titles).where(eq(schema.titles.id, titleId)).limit(1);
     return title ?? null;
+}
+
+/** A show's seasons without their episodes, specials last. */
+export async function titleSeasons(titleId: string) {
+    return db
+        .select({
+            number: schema.seasons.number,
+            name: schema.seasons.name,
+            airDate: schema.seasons.airDate,
+            posterUrl: schema.seasons.posterUrl,
+            episodeCount: schema.seasons.episodeCount,
+        })
+        .from(schema.seasons)
+        .where(eq(schema.seasons.titleId, titleId))
+        .orderBy(sql`${schema.seasons.number} = 0`, asc(schema.seasons.number));
+}
+
+/** How far through a show the viewer is. */
+export async function showPosition(viewer: Viewer, titleId: string) {
+    const [entry] = await db
+        .select({ season: schema.entries.season, episode: schema.entries.episode })
+        .from(schema.entries)
+        .where(and(eq(schema.entries.userId, viewer.id), eq(schema.entries.titleId, titleId)))
+        .limit(1);
+    return entry ?? { season: null, episode: null };
 }
 
 export async function titlePage(viewer: Viewer, titleId: string) {

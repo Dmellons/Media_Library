@@ -346,6 +346,8 @@ export const copies = pgTable(
         titleId: uuid("title_id").references(() => titles.id),
         medium: copyMedium("medium").notNull(),
         format: copyFormat("format").notNull(),
+        /** The console a game disc or cartridge is for, one of PLATFORMS_BY_FORMAT in lib/labels.ts. */
+        platform: text("platform"),
         /** Shown for a copy that has no title yet, or whose packaging names it differently. */
         label: text("label"),
         edition: text("edition"),

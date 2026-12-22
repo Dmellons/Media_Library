@@ -73,6 +73,7 @@ const providersOf = (t) => ({
 const PRODUCTS = {
     "0883929543236": { title: "The Matrix (4K Ultra HD + Blu-ray + Digital)", category: "Media > DVDs & Videos" },
     "0012569828708": { title: "The Matrix Reloaded [Blu-ray]", category: "Media > DVDs & Videos" },
+    "0711719541028": { title: "Hades - PlayStation 5", category: "Video Games" },
     "0630509627475": { title: "Wingspan Board Game", category: "Toys & Games > Games > Board Games" },
 };
 

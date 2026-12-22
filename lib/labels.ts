@@ -44,9 +44,33 @@ export const FORMAT_LABELS: Record<string, string> = {
 export const FORMATS_BY_KIND: Record<Kind, string[]> = {
     movie: ["bluray_4k", "bluray", "dvd", "digital_other"],
     tv: ["bluray_4k", "bluray", "dvd", "digital_other"],
-    video_game: ["steam", "xbox", "playstation", "switch", "epic", "gog", "game_disc", "game_cartridge", "digital_other"],
+    video_game: ["steam", "xbox", "playstation", "switch", "epic", "gog", "digital_other", "game_disc", "game_cartridge"],
     board_game: ["board_game"],
 };
+
+/** The consoles offered for a game on a disc or cartridge. Older ones go in as "Game disc" or "Cartridge" with a note. */
+export const PLATFORMS_BY_FORMAT: Record<string, string[]> = {
+    game_disc: ["PS5", "PS4", "Xbox Series X", "Xbox One"],
+    game_cartridge: ["Switch 2", "Switch"],
+};
+
+/** The platform if it is one this format comes on, otherwise null. */
+export const platformFor = (format: string, platform: string | null | undefined): string | null =>
+    platform && PLATFORMS_BY_FORMAT[format]?.includes(platform) ? platform : null;
+
+/** The choices when adding a copy by hand. A disc or cartridge has one per console: "game_disc:PS5". */
+export function copyChoices(kind: Kind): { value: string; label: string }[] {
+    return FORMATS_BY_KIND[kind].flatMap((format) => [
+        ...(PLATFORMS_BY_FORMAT[format] ?? []).map((platform) => ({ value: `${format}:${platform}`, label: copyLabel({ format, platform }) })),
+        { value: format, label: PLATFORMS_BY_FORMAT[format] ? `Other ${format === "game_cartridge" ? "cartridge" : "disc"}` : FORMAT_LABELS[format] },
+    ]);
+}
+
+/** What a copy is called: "Steam", "4K Blu-ray", "PS5 disc", "Switch cartridge". */
+export function copyLabel(copy: { format: string; platform?: string | null }): string {
+    if (copy.platform) return `${copy.platform} ${copy.format === "game_cartridge" ? "cartridge" : "disc"}`;
+    return FORMAT_LABELS[copy.format] ?? copy.format;
+}
 
 export const PHYSICAL_FORMATS = new Set(["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game"]);
 

@@ -25,6 +25,18 @@ const GAME_PLATFORMS: [RegExp, Format][] = [
     [/\bwii ?u?\b|\bgamecube\b/i, "game_disc"],
 ];
 
+const CONSOLES: [RegExp, string][] = [
+    [/\b(playstation ?5|ps5)\b/i, "PS5"],
+    [/\b(playstation ?4|ps4)\b/i, "PS4"],
+    [/\bxbox series\b/i, "Xbox Series X"],
+    [/\bxbox one\b/i, "Xbox One"],
+    [/\bswitch 2\b/i, "Switch 2"],
+    [/\bnintendo switch\b/i, "Switch"],
+];
+
+/** The console a product name mentions, in the words of PLATFORMS_BY_FORMAT. The newest wins when it names two. */
+export const readConsole = (rawTitle: string): string | null => CONSOLES.find(([re]) => re.test(rawTitle))?.[1] ?? null;
+
 const BOARD_GAME = /\b(board ?game|card game|tabletop|expansion|\d+\s*-\s*\d+\s*players?|ages \d+\+)\b/i;
 
 /** What a lookup's product name and category suggest: what to search for, which kind of title, and the copy's format. */

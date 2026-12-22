@@ -109,6 +109,7 @@ This replaces three overlapping fields today (`watched`, `watch_status`,
 | `household_id`, `title_id` | `title_id` may be empty until an unmatched scan is identified |
 | `medium` | `physical` or `digital` |
 | `format` | `bluray_4k`, `bluray`, `dvd`, `game_disc`, `board_game`, `steam`, `xbox`, `playstation`, `switch`, and so on |
+| `platform` | The console a game disc or cartridge is for: `PS5`, `Switch` |
 | `edition`, `region_code`, `condition`, `disc_count` | |
 | `barcode` | |
 | `box_set_id` | Points at the copy for the box, so one purchase can hold several films |

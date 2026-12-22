@@ -7,7 +7,7 @@ import type { IScannerControls } from "@zxing/browser";
 import { saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
 import type { Format } from "@/lib/barcode";
 import type { Candidate, ScanResult } from "@/lib/barcode-lookup";
-import { FORMAT_LABELS, KIND_LABELS } from "@/lib/labels";
+import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
 import { Poster } from "./poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD } from "./ui";
 
@@ -84,6 +84,7 @@ export function Scanner() {
   const [error, setError] = useState<string | null>(null);
   const [choice, setChoice] = useState<Choice>(null);
   const [format, setFormat] = useState<Format | null>(null);
+  const [platform, setPlatform] = useState<string | null>(null);
   const [edition, setEdition] = useState("");
   const [label, setLabel] = useState("");
   const [search, setSearch] = useState("");
@@ -109,6 +110,7 @@ export function Scanner() {
       }
       setResult(r);
       setFormat(r.format);
+      setPlatform(r.platform);
       setEdition("");
       setLabel(r.query || r.rawTitle || "");
       setSearch(r.query);
@@ -149,6 +151,7 @@ export function Scanner() {
       const r = await saveScan({
         code: result.code,
         format,
+        platform: platformFor(format, platform),
         edition,
         ...(choice.type === "title"
           ? choice.candidate.titleId
@@ -160,7 +163,7 @@ export function Scanner() {
         setError(r.error);
         return;
       }
-      setAdded((list) => [{ name: r.name, format: FORMAT_LABELS[format] }, ...list]);
+      setAdded((list) => [{ name: r.name, format: copyLabel({ format, platform: platformFor(format, platform) }) }, ...list]);
       reset();
     });
   };
@@ -223,7 +226,7 @@ export function Scanner() {
           </p>
           {result.alreadyOwned.length > 0 && (
             <p className="text-sm text-accent">
-              Already on your shelf as {result.alreadyOwned.map((f) => FORMAT_LABELS[f] ?? f).join(", ")}. Adding it again adds a second copy.
+              Already on your shelf as {result.alreadyOwned.join(", ")}. Adding it again adds a second copy.
             </p>
           )}
 
@@ -317,6 +320,27 @@ export function Scanner() {
               ))}
             </div>
           </fieldset>
+
+          {format && PLATFORMS_BY_FORMAT[format] && (
+            <fieldset className="flex min-w-0 flex-col gap-2">
+              <legend className="mb-2 font-semibold">Console (optional)</legend>
+              <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
+                {PLATFORMS_BY_FORMAT[format].map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    aria-pressed={platform === p}
+                    onClick={() => setPlatform(platform === p ? null : p)}
+                    className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 font-medium whitespace-nowrap ${
+                      platform === p ? "border-accent bg-accent text-on-accent" : "border-line-strong"
+                    }`}
+                  >
+                    {p}
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          )}
 
           <label className="flex flex-col gap-1 text-[13px] text-muted">
             Edition (optional)

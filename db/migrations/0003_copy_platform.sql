@@ -1,0 +1,1 @@
+ALTER TABLE "copies" ADD COLUMN "platform" text;

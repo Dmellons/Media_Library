@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Poster } from "@/components/poster";
 import { BUTTON_QUIET, CARD, Chip, ChipRow, Empty, FIELD, PageTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { FORMAT_LABELS, KIND_LABELS, SCOPES, STATUS_LABELS, metaLine, type Kind, type Scope } from "@/lib/labels";
+import { KIND_LABELS, SCOPES, STATUS_LABELS, metaLine, type Kind, type Scope } from "@/lib/labels";
 import { LIBRARY_PAGE, libraryCounts, libraryRows, whereLine, type LibrarySort } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Library" };
@@ -92,7 +92,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
       ) : (
         <ul className="flex flex-col gap-2">
           {rows.slice(0, shown).map((r) => {
-            const where = whereLine(r.where, FORMAT_LABELS);
+            const where = whereLine(r.where);
             const progress = r.kind === "tv" && r.season ? ` · S${r.season}${r.episode ? ` E${r.episode}` : ""}` : "";
             return (
               <li key={r.id}>

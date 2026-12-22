@@ -7,7 +7,7 @@ import { cache } from "react";
 import { and, asc, desc, eq, gt, ilike, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
-import type { Kind, Scope, Status } from "./labels";
+import { copyLabel, type Kind, type Scope, type Status } from "./labels";
 import { showProgress, type ShowProgress } from "./progress";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
@@ -40,7 +40,7 @@ export type ServiceBadge = {
     /** True when the household pays for this service. */
     mine: boolean;
 };
-export type CopyBadge = { id: string; format: string; medium: "physical" | "digital"; edition: string | null };
+export type CopyBadge = { id: string; format: string; medium: "physical" | "digital"; platform: string | null; edition: string | null };
 export type Where = { services: ServiceBadge[]; copies: CopyBadge[]; onPlex: boolean };
 
 const EMPTY: Where = { services: [], copies: [], onPlex: false };
@@ -59,12 +59,12 @@ export const availableNow = (where: Where) =>
     where.onPlex || where.copies.length > 0 || where.services.some((s) => s.mine && SUBSCRIPTION_TYPES.has(s.type));
 
 /** One line for lists: "Max", "On your shelf · 4K Blu-ray", "Owned on Steam · also on Game Pass". */
-export function whereLine(where: Where, formatLabels: Record<string, string>): string {
+export function whereLine(where: Where): string {
     const parts: string[] = [];
     const physical = where.copies.filter((c) => c.medium === "physical");
     const digital = where.copies.filter((c) => c.medium === "digital");
-    if (physical.length) parts.push(`On your shelf · ${[...new Set(physical.map((c) => formatLabels[c.format] ?? c.format))].join(", ")}`);
-    if (digital.length) parts.push(`Owned on ${[...new Set(digital.map((c) => formatLabels[c.format] ?? c.format))].join(", ")}`);
+    if (physical.length) parts.push(`On your shelf · ${[...new Set(physical.map(copyLabel))].join(", ")}`);
+    if (digital.length) parts.push(`Owned on ${[...new Set(digital.map(copyLabel))].join(", ")}`);
     if (where.onPlex) parts.push("Plex");
     const mine = subscriptionServices(where).filter((s) => s.mine).map((s) => s.name);
     if (mine.length) parts.push(parts.length ? `also on ${mine.join(", ")}` : mine.join(", "));
@@ -101,7 +101,7 @@ export async function whereFor(viewer: Viewer, titleIds: string[]): Promise<Map<
             .where(and(inArray(schema.availability.titleId, ids), eq(schema.availability.region, household.region)))
             .orderBy(schema.providers.name),
         db
-            .select({ id: schema.copies.id, titleId: schema.copies.titleId, format: schema.copies.format, medium: schema.copies.medium, edition: schema.copies.edition })
+            .select({ id: schema.copies.id, titleId: schema.copies.titleId, format: schema.copies.format, medium: schema.copies.medium, platform: schema.copies.platform, edition: schema.copies.edition })
             .from(schema.copies)
             .where(and(eq(schema.copies.householdId, viewer.householdId), inArray(schema.copies.titleId, ids)))
             .orderBy(schema.copies.addedAt),
@@ -345,6 +345,7 @@ export type ShelfCopy = {
     copyId: string;
     format: string;
     medium: "physical" | "digital";
+    platform: string | null;
     edition: string | null;
     label: string | null;
     titleId: string | null;
@@ -364,6 +365,7 @@ export async function shelf(viewer: Viewer) {
                 copyId: schema.copies.id,
                 format: schema.copies.format,
                 medium: schema.copies.medium,
+                platform: schema.copies.platform,
                 edition: schema.copies.edition,
                 label: schema.copies.label,
                 titleId: schema.titles.id,
@@ -393,6 +395,17 @@ export async function shelf(viewer: Viewer) {
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------
+
+/** True when the household pays for a PlayStation Plus tier. */
+export async function hasPsPlus(viewer: Viewer): Promise<boolean> {
+    const rows = await db
+        .select({ id: schema.providers.id })
+        .from(schema.householdServices)
+        .innerJoin(schema.providers, eq(schema.providers.id, schema.householdServices.providerId))
+        .where(and(eq(schema.householdServices.householdId, viewer.householdId), eq(schema.providers.source, "playstation")))
+        .limit(1);
+    return rows.length > 0;
+}
 
 export async function serviceChoices(viewer: Viewer) {
     return db

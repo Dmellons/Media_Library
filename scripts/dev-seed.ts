@@ -62,6 +62,7 @@ async function main() {
         sam?: "queued" | "finished";
         on?: string[];
         copy?: (typeof schema.copyFormat.enumValues)[number];
+        platform?: string;
         plex?: boolean;
     };
     const seeds: Seed[] = [
@@ -78,6 +79,7 @@ async function main() {
         { kind: "video_game", source: "igdb", sourceId: "119171", name: "Baldur's Gate 3", year: 2023, status: "in_progress", copy: "steam" },
         { kind: "video_game", source: "igdb", sourceId: "17000", name: "Stardew Valley", year: 2016, status: null, copy: "steam", on: ["PC Game Pass"] },
         { kind: "video_game", source: "igdb", sourceId: "26226", name: "Celeste", year: 2018, status: null, copy: "steam" },
+        { kind: "video_game", source: "igdb", sourceId: "119133", name: "Elden Ring", year: 2022, status: null, copy: "game_disc", platform: "PS5" },
         { kind: "board_game", source: "bgg", sourceId: "266192", name: "Wingspan", year: 2019, runtime: 70, details: { minPlayers: 1, maxPlayers: 5 }, status: null, copy: "board_game" },
         { kind: "board_game", source: "bgg", sourceId: "178900", name: "Codenames", year: 2015, runtime: 15, details: { minPlayers: 2, maxPlayers: 8 }, status: null, copy: "board_game" },
     ];
@@ -117,6 +119,7 @@ async function main() {
                 householdId: home.id,
                 titleId: title.id,
                 format: s.copy,
+                platform: s.platform,
                 medium: ["steam"].includes(s.copy) ? "digital" : "physical",
                 addedBy: alex.id,
             });

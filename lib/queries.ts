@@ -4,11 +4,12 @@
 // see: their own entries, and their household's copies, services and Plex.
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, gt, ilike, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { copyLabel, type Kind, type Scope, type Status } from "./labels";
 import { showProgress, type ShowProgress } from "./progress";
+import type { ReadEntry } from "./read-api";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
 
@@ -457,4 +458,66 @@ export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: "t
         out.set(`${r.source}:${r.kind}:${r.sourceId}`, { id: r.id, status: r.status, tracked: r.entryId !== null, where: where.get(r.id) ?? EMPTY, refreshedAt: r.refreshedAt });
     }
     return out;
+}
+
+// ---------------------------------------------------------------------------
+// The read API (app/api/read/watchlist)
+// ---------------------------------------------------------------------------
+
+/** Someone by email, id, or the id they had in Watchlist. The caller decides whether they may be read. */
+export async function readableUser(ref: string) {
+    const isId = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(ref);
+    const [user] = await db
+        .select({ id: schema.users.id, householdId: schema.users.householdId, email: schema.users.email, name: schema.users.name, legacyId: schema.users.legacyId })
+        .from(schema.users)
+        .where(or(eq(schema.users.email, ref.toLowerCase()), sql`lower(${schema.users.legacyId}) = ${ref.toLowerCase()}`, isId ? eq(schema.users.id, ref) : undefined))
+        .limit(1);
+    return user ?? null;
+}
+
+/** Everything the viewer tracks of these kinds, whatever its status. */
+export async function readEntries(viewer: Viewer, kinds: Kind[]): Promise<ReadEntry[]> {
+    return db
+        .select({
+            id: schema.entries.id,
+            titleId: schema.titles.id,
+            kind: schema.titles.kind,
+            source: schema.titles.source,
+            sourceId: schema.titles.sourceId,
+            name: schema.titles.name,
+            year: schema.titles.year,
+            genres: schema.titles.genres,
+            overview: schema.titles.overview,
+            posterUrl: schema.titles.posterUrl,
+            runtimeMinutes: schema.titles.runtimeMinutes,
+            details: schema.titles.details,
+            // Only the score: the rest of `about` is large.
+            score: sql<number | null>`(${schema.titles.about} -> 'score' ->> 'value')::float8`,
+            status: schema.entries.status,
+            rating: schema.entries.rating,
+            review: schema.entries.review,
+            tags: schema.entries.tags,
+            isFavorite: schema.entries.isFavorite,
+            season: schema.entries.season,
+            episode: schema.entries.episode,
+            finishedAt: schema.entries.finishedAt,
+            timesFinished: schema.entries.timesFinished,
+            addedAt: schema.entries.addedAt,
+            updatedAt: schema.entries.updatedAt,
+            plexRequested: sql<boolean>`exists (select 1 from ${schema.requests} where ${schema.requests.userId} = ${schema.entries.userId} and ${schema.requests.titleId} = ${schema.entries.titleId} and ${schema.requests.status} = 'open')`,
+        })
+        .from(schema.entries)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
+        .where(and(eq(schema.entries.userId, viewer.id), inArray(schema.titles.kind, kinds)))
+        .orderBy(desc(schema.entries.updatedAt), schema.titles.name);
+}
+
+/** The subscriptions the household pays for. */
+export async function householdSubscriptions(viewer: Viewer) {
+    return db
+        .select({ source: schema.providers.source, sourceId: schema.providers.sourceId, name: schema.providers.name })
+        .from(schema.householdServices)
+        .innerJoin(schema.providers, eq(schema.providers.id, schema.householdServices.providerId))
+        .where(eq(schema.householdServices.householdId, viewer.householdId))
+        .orderBy(schema.providers.name);
 }

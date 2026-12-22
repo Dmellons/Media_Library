@@ -54,6 +54,9 @@ own notes: this Next version differs from older ones, so check
   the files it is serving, so build only as part of a deploy, then restart with
   `kill -TERM $(systemctl show media-library -p MainPID --value)` (systemd
   starts it again; `systemctl restart` needs sudo).
+- New connections from this machine sometimes take over 250 ms, Node's limit per
+  address, so `instrumentation.ts` raises it to 5 seconds for the whole app. A
+  script run outside the app does not get that.
 - GitHub: `Dmellons/Media_Library`, a SHA-256 repository. The remote uses the
   SSH alias `github-dmellons` (see `~/.ssh/config`), which signs in as Dmellons;
   plain `git push` works. The `gh` CLI login is expired.

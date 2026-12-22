@@ -14,6 +14,7 @@ import { isComplete, type SeasonSummary } from "./about";
 import { gameDetails, type GameDetails } from "./igdb";
 import type { Kind } from "./labels";
 import { rottenTomatoes } from "./omdb";
+import { runPlexSync } from "./plex-sync";
 import { tmdbDetails, tmdbEpisodes, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
 
 export type TitleKey = { kind: "movie" | "tv" | "video_game"; source: "tmdb" | "igdb"; sourceId: string };
@@ -65,7 +66,9 @@ export async function ensureGameSubscriptions(): Promise<void> {
 
 /** Finds or creates the provider rows for TMDB services, keeping names and logos current. */
 async function tmdbProviderIds(refs: ProviderRef[]): Promise<Map<number, string>> {
-    const unique = [...new Map(refs.map((r) => [r.tmdbId, r])).values()];
+    // Always in the same order: suggestions read several titles at once, and two
+    // writes taking the same rows in different orders would deadlock.
+    const unique = [...new Map(refs.map((r) => [r.tmdbId, r])).values()].sort((a, b) => a.tmdbId - b.tmdbId);
     const out = new Map<number, string>();
     if (unique.length === 0) return out;
     const rows = await db
@@ -304,8 +307,12 @@ export async function seasonWithEpisodes(title: { id: string; source: string; so
 /** The id of the title row for something at a source, creating and filling it if it is new. */
 export async function ensureTitle(key: TitleKey, fallbackName = "Untitled"): Promise<string> {
     const where = and(eq(schema.titles.source, key.source), eq(schema.titles.kind, key.kind), eq(schema.titles.sourceId, key.sourceId));
-    const [existing] = await db.select({ id: schema.titles.id }).from(schema.titles).where(where).limit(1);
-    if (existing) return existing.id;
+    const [existing] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
+    if (existing) {
+        // A title that came from Plex has only a name and year until somebody wants it.
+        if (!existing.refreshedAt) await refreshIfStale(existing);
+        return existing.id;
+    }
 
     await db.insert(schema.titles).values({ ...key, name: fallbackName }).onConflictDoNothing();
     const [created] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
@@ -351,15 +358,16 @@ export type RefreshReport = {
     titlesFailed: number;
     gamePass: { checked: number; added: number; removed: number } | "unavailable";
     providersListed: number | "unavailable";
+    plex: Awaited<ReturnType<typeof runPlexSync>>;
 };
 
 /**
- * Refreshes the titles somebody tracks or owns, stalest first, and the whole
- * Game Pass catalogue. `limit` bounds the TMDB and IGDB calls in one run.
+ * Syncs Plex, then refreshes the titles somebody tracks or owns, the ones only
+ * on Plex, and the whole Game Pass catalogue. `limit` bounds the TMDB and IGDB calls in one run.
  */
 export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
     const regions = await householdRegions();
-    const report: RefreshReport = { titlesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable" };
+    const report: RefreshReport = { titlesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", plex: await runPlexSync() };
 
     try {
         let listed = 0;
@@ -370,17 +378,19 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
     }
 
     // Movies and shows that someone tracks, owns or has on Plex.
+    const wanted = sql`(exists (select 1 from ${schema.entries} where ${schema.entries.titleId} = ${schema.titles.id})
+              or exists (select 1 from ${schema.copies} where ${schema.copies.titleId} = ${schema.titles.id}))`;
     const due = await db
         .select({ id: schema.titles.id })
         .from(schema.titles)
         .where(and(
             eq(schema.titles.source, "tmdb"),
             sql`(${schema.titles.refreshedAt} is null or ${schema.titles.refreshedAt} < now() - interval '20 hours')`,
-            sql`(exists (select 1 from ${schema.entries} where ${schema.entries.titleId} = ${schema.titles.id})
-              or exists (select 1 from ${schema.copies} where ${schema.copies.titleId} = ${schema.titles.id})
-              or exists (select 1 from ${schema.plexItems} where ${schema.plexItems.titleId} = ${schema.titles.id}))`,
+            sql`(${wanted} or exists (select 1 from ${schema.plexItems} where ${schema.plexItems.titleId} = ${schema.titles.id}))`,
         ))
-        .orderBy(sql`${schema.titles.refreshedAt} asc nulls first`)
+        // A Plex library is thousands of titles, so what people track comes first and
+        // the rest of the run works through the ones that are only on Plex.
+        .orderBy(sql`${wanted} desc`, sql`${schema.titles.refreshedAt} asc nulls first`)
         .limit(limit);
     for (const { id } of due) {
         try {

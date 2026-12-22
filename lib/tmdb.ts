@@ -2,6 +2,7 @@
 import "server-only";
 import type { Episode, TitleAbout } from "@/db/schema";
 import { episodeFrom, seasonsFrom, tmdbAbout, type RawEpisode, type RawTmdbAbout, type SeasonSummary } from "./about";
+import type { Similar } from "./taste";
 
 // TMDB_BASE_URL exists so tests can point the client at a local stand-in.
 const BASE = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
@@ -58,6 +59,31 @@ export async function searchTmdb(query: string): Promise<TmdbSearchResult[]> {
             posterUrl: r.poster_path ? `${IMG}/w342${r.poster_path}` : null,
             overview: r.overview || null,
         }));
+}
+
+/** TMDB's genre numbers. Lists give only the numbers; the full details give names. */
+const GENRES: Record<number, string> = {
+    28: "Action", 12: "Adventure", 16: "Animation", 35: "Comedy", 80: "Crime", 99: "Documentary", 18: "Drama", 10751: "Family", 14: "Fantasy",
+    36: "History", 27: "Horror", 10402: "Music", 9648: "Mystery", 10749: "Romance", 878: "Science Fiction", 10770: "TV Movie", 53: "Thriller",
+    10752: "War", 37: "Western", 10759: "Action & Adventure", 10762: "Kids", 10763: "News", 10764: "Reality", 10765: "Sci-Fi & Fantasy",
+    10766: "Soap", 10767: "Talk", 10768: "War & Politics",
+};
+
+/** What people who liked this also liked, closest first. */
+export async function tmdbSimilar(kind: TmdbKind, sourceId: string): Promise<Similar[]> {
+    const data = await tmdb<{ results?: (Omit<RawSearch["results"][number], "media_type"> & { media_type?: string; genre_ids?: number[]; vote_average?: number; vote_count?: number })[] }>(
+        `/${kind}/${encodeURIComponent(sourceId)}/recommendations`,
+    );
+    return (data.results ?? []).map((r) => ({
+        kind: r.media_type === "movie" || r.media_type === "tv" ? r.media_type : kind,
+        source: "tmdb" as const,
+        sourceId: String(r.id),
+        name: r.title ?? r.name ?? "Untitled",
+        releaseDate: r.release_date || r.first_air_date || null,
+        genres: (r.genre_ids ?? []).flatMap((id) => GENRES[id] ?? []),
+        score: r.vote_count ? (r.vote_average ?? null) : null,
+        votes: r.vote_count ?? 0,
+    }));
 }
 
 export type ProviderRef = { tmdbId: number; name: string; logoUrl: string | null };
@@ -176,6 +202,17 @@ export async function tmdbEpisodes(sourceId: string, season: number): Promise<Ep
 export async function tmdbAvailability(kind: TmdbKind, sourceId: string, region: string): Promise<RegionalAvailability[]> {
     const raw = await tmdb<RawWatchProviders>(`/${kind}/${encodeURIComponent(sourceId)}/watch/providers`);
     return regionalAvailability(raw, [region]);
+}
+
+/** The TMDB id of a film or show known only by its IMDb or TheTVDB id. Null when TMDB has no match. */
+export async function tmdbFind(kind: TmdbKind, ids: { imdb?: string; tvdb?: string }): Promise<string | null> {
+    for (const [id, source] of [[ids.imdb, "imdb_id"], [ids.tvdb, "tvdb_id"]]) {
+        if (!id) continue;
+        const found = await tmdb<{ movie_results?: { id: number }[]; tv_results?: { id: number }[] }>(`/find/${encodeURIComponent(id)}?external_source=${source}`);
+        const hit = (kind === "movie" ? found.movie_results : found.tv_results)?.[0];
+        if (hit) return String(hit.id);
+    }
+    return null;
 }
 
 /** Every streaming service TMDB knows in a region, most used first. */

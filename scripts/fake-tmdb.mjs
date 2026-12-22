@@ -3,7 +3,7 @@
 // ones cannot be reached. Names and plots in it are invented. Start it, then
 // run the app with TMDB_BASE_URL=http://localhost:4010/3, any
 // TMDB_READ_ACCESS_TOKEN, IGDB_BASE_URL=http://localhost:4010/igdb, any
-// IGDB_CLIENT_ID and IGDB_CLIENT_SECRET,
+// IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, AI_SERVER_URL=http://localhost:4010/ai,
 // OMDB_BASE_URL=http://localhost:4010/omdb, any OMDB_API_KEY, and
 // UPCITEMDB_BASE_URL=http://localhost:4010. For importing games, also
 // STEAM_BASE_URL=http://localhost:4010/steam with any STEAM_API_KEY (profiles:
@@ -24,6 +24,23 @@ const TITLES = {
 };
 TITLES["movie/693134"] = { title: "Dune: Part Two", release_date: "2024-02-27", runtime: 166, flatrate: [1899] };
 TITLES["tv/126308"] = { name: "Shōgun", first_air_date: "2024-02-27", number_of_seasons: 2, number_of_episodes: 12, seasons: [{ season_number: 0, episode_count: 2 }, { season_number: 1, episode_count: 10 }, { season_number: 2, episode_count: 2 }], episode_run_time: [], status: "Returning Series", flatrate: [15] };
+
+// What the suggestions are drawn from: every title is "similar" to these.
+const SIMILAR = [
+    ["movie", 264660, "Ex Machina", 2015, [878, 18], 8], ["movie", 17431, "Moon", 2009, [878, 18], 15], ["movie", 62, "2001: A Space Odyssey", 1968, [878], 1899], ["movie", 157336, "Interstellar", 2014, [12, 18, 878], 337],
+    ["movie", 300668, "Annihilation", 2018, [878, 27], 9], ["movie", 9999001, "Not Out Yet", 2099, [878], 8], ["movie", 603, "The Matrix", 1999, [28, 878], 1899], ["movie", 686, "Contact", 1997, [18, 878], 8],
+    ["tv", 63639, "The Expanse", 2015, [18, 10765], 9], ["tv", 70523, "Dark", 2017, [80, 10765], 8], ["tv", 87739, "The Queen's Gambit", 2020, [18], 8], ["tv", 1396, "Breaking Bad", 2008, [18, 80], 8],
+];
+for (const [kind, id, name, year, , on] of SIMILAR) TITLES[`${kind}/${id}`] ??= kind === "movie" ? { title: name, release_date: `${year}-03-01`, runtime: 118, flatrate: [on] } : { name, first_air_date: `${year}-03-01`, number_of_seasons: 1, number_of_episodes: 8, seasons: [{ season_number: 1, episode_count: 8 }], episode_run_time: [52], status: "Ended", flatrate: [on] };
+const recommendations = (self) => SIMILAR.filter(([kind, id]) => `${kind}/${id}` !== self).map(([kind, id, name, year, genre_ids]) => ({ id, media_type: kind, ...(kind === "movie" ? { title: name, release_date: `${year}-03-01` } : { name, first_air_date: `${year}-03-01` }), genre_ids, vote_average: 7.9, vote_count: 5000 }));
+/** The AI server's answer: two real titles, one in the seeded library, one invented, wrapped the way models wrap things. */
+const AI_ANSWER = '```json\n' + JSON.stringify({ suggestions: [
+    { title: "Moon", type: "movie", year: 2009, reason: "A quiet, short space story you can finish in one evening." },
+    { title: "The Matrix", type: "movie", year: 1999, reason: "Already in the library, so it should be dropped." },
+    { title: "A Film Nobody Made", type: "movie", year: 2011, reason: "Invented, so it should be dropped." },
+    { title: "Dark", type: "tv", year: 2017, reason: "A slow mystery that rewards paying attention." },
+    { title: "Hollow Knight", type: "game", year: 2020, reason: "Lonely, beautiful and easy to play in short sittings." },
+] }) + '\n```';
 
 const people = (n) => Array.from({ length: n }, (_, i) => ({ name: `Actor Number${i + 1}`, order: i, profile_path: i % 4 === 3 ? null : `/face${i}.jpg` }));
 const VIDEOS = { results: [{ site: "YouTube", type: "Trailer", official: true, name: "Official Trailer", key: "stand-in1" }, { site: "YouTube", type: "Teaser", official: true, name: "Teaser", key: "stand-in2" }] };
@@ -69,6 +86,7 @@ const GAMES = [
     on(549, "God of War", 2005, "PlayStation 2", "PlayStation 3"), on(19560, "God of War", 2018, "PlayStation 4", PC),
     on(974, "Resident Evil 4", 2005, "Nintendo GameCube", "PlayStation 4", PC), on(132181, "Resident Evil 4", 2023, "PlayStation 4", "PlayStation 5", PC),
     on(103281, "Halo Infinite", 2021, "Xbox One", "Xbox Series X|S", PC), on(119388, "Metroid Dread", 2021, "Nintendo Switch"), on(119133, "Elden Ring", 2022, "PlayStation 4", "PlayStation 5", PC),
+    ...["Hollow Knight", "Dead Cells", "Outer Wilds", "Disco Elysium", "Divinity: Original Sin II", "Slay the Spire"].map((name, i) => game(900001 + i, name)),
 ];
 /** Steam apps IGDB has linked: an app id, its game, and that game's type or the game it is an edition of. */
 const LINKED = { 1145360: { id: 113112 }, 413150: { id: 17000 }, 400: { id: 71 }, 620: { id: 72 }, 504230: { id: 26226 }, 870780: { id: 99001, version_parent: 1942 }, 555: { id: 99002, game_type: 1 } };
@@ -87,10 +105,14 @@ function igdb(endpoint, query) {
         if (!query.includes("external_game_source = 1 ")) return [];
         return [...query.matchAll(/"(\d+)"/g)].filter(([, uid]) => LINKED[uid]).map(([, uid]) => ({ uid, game: { game_type: 0, ...LINKED[uid] } }));
     }
-    const list = query.match(/where id = \(([\d,]+)\)/)?.[1].split(",").map(Number);
-    if (list) return GAMES.filter((g) => list.includes(g.id));
     const id = Number(query.match(/where (?:game_)?id = \(?(\d+)/)?.[1]);
     if (endpoint === "game_time_to_beats") return id === 113112 ? [{ id: 1, hastily: 72000, normally: 90000, completely: 340000 }] : [];
+    if (query.includes("similar_games")) {
+        const ids = query.match(/id = \(([\d,]+)\)/)[1].split(",").map(Number);
+        return ids.map((from) => ({ id: from, similar_games: GAMES.filter((g) => g.id !== from) }));
+    }
+    const list = query.match(/where id = \(([\d,]+)\)/)?.[1].split(",").map(Number);
+    if (list) return GAMES.filter((g) => list.includes(g.id));
     const wanted = query.match(/search "([^"]*)"/)?.[1].toLowerCase();
     return GAMES.filter((g) => (wanted === undefined ? g.id === id : g.name.toLowerCase().includes(wanted)));
 }
@@ -131,6 +153,15 @@ createServer(async (req, res) => {
         // Fewer at a time than asked for, as Sony may do.
         return json({ data: { purchasedTitlesRetrieve: { games: PSN_GAMES.slice(start, start + 4) } } });
     }
+    if (url.pathname === "/ai/v1/models") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "stand-in-model" }] }));
+    if (url.pathname === "/ai/v1/chat/completions") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const [system, user] = JSON.parse(body).messages;
+        console.log(`--- asked: ${user.content}\n${system.content}`);
+        if (/break/i.test(user.content)) return res.writeHead(500).end();
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: AI_ANSWER } }] }));
+    }
     if (url.pathname === "/omdb/") {
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ Response: "True", Ratings: OMDB[url.searchParams.get("i")] ?? [] }));
     }
@@ -143,6 +174,8 @@ createServer(async (req, res) => {
     const path = url.pathname.replace(/^\/3\//, "");
     const send = (body, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 
+    const find = path.match(/^find\/(\w+)$/);
+    if (find) return send({ movie_results: find[1] === "tt0234215" ? [{ id: 604 }] : [], tv_results: find[1] === "81189" ? [{ id: 1396 }] : [] });
     if (path === "search/multi") {
         const q = (url.searchParams.get("query") ?? "").toLowerCase();
         return send({
@@ -151,6 +184,8 @@ createServer(async (req, res) => {
                 .map(([key, t]) => ({ id: Number(key.split("/")[1]), media_type: key.split("/")[0], title: t.title, name: t.name, release_date: t.release_date, first_air_date: t.first_air_date, poster_path: null, overview: "A stand-in overview." })),
         });
     }
+    const similar = path.match(/^((?:movie|tv)\/\d+)\/recommendations$/);
+    if (similar) return send({ results: recommendations(similar[1]) });
     if (/^watch\/providers\/(movie|tv)$/.test(path)) return send({ results: PROVIDERS });
     const watch = path.match(/^((?:movie|tv)\/\d+)\/watch\/providers$/);
     if (watch && TITLES[watch[1]]) return send(providersOf(TITLES[watch[1]]));

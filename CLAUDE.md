@@ -86,6 +86,13 @@ Done:
   its game subscriptions. A disc or cartridge records its console
   (`copies.platform`). Needs migration `0003_copy_platform`: run
   `npm run db:migrate` before restarting on this code.
+- Suggestions on Discover: "For you" from TMDB and IGDB, and "Ask for something"
+  from the household's own AI server (`AI_SERVER_URL`; the box is hidden without
+  it). No migration needed. Tested against the stand-ins only, never a real model.
+- Plex sync (`lib/plex-sync.ts`, `/settings/plex`) reads the server named by
+  `PLEX_SERVER_BASE_URL` and `PLEX_TOKEN`. Needs migration `0004_plex_syncs`: run
+  `npm run db:migrate` before restarting on this code. Tested against
+  `scripts/fake-plex.mjs` only, not yet the real server.
 - Game import at `/shelf/import` (`components/game-import.tsx`,
   `app/import-actions.ts`, `lib/game-import.ts`, `lib/stores.ts`,
   `lib/game-names.ts`): Steam, PlayStation, a pasted Xbox order history, or a
@@ -99,5 +106,4 @@ Open items:
 - Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
   invite-only). David has not said which he wants.
 - `BGG_API_TOKEN` is empty; David has a BoardGameGeek account but no token yet.
-- `CRON_SECRET` and the crontab line in `deploy/README.md` are not set up.
 - A security policy header (CSP) like Watchlist's has not been added here.

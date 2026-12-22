@@ -60,5 +60,4 @@ Decisions made while building, easy to change:
 
 - `OMDB_API_KEY` in `.env` for Rotten Tomatoes scores (free, 1,000 reads a day: omdbapi.com/apikey.aspx).
 - Which Paramount service the household has: untick "Provider 531" in Settings and pick the right one from the list.
-- `CRON_SECRET` in `.env` and the timer line in `deploy/README.md`.
 - Whether sign-ups stay open.

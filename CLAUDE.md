@@ -98,5 +98,4 @@ Open items:
 - Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
   invite-only). David has not said which he wants.
 - `BGG_API_TOKEN` is empty; David has a BoardGameGeek account but no token yet.
-- `CRON_SECRET` and the crontab line in `deploy/README.md` are not set up.
 - A security policy header (CSP) like Watchlist's has not been added here.

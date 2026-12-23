@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { addCopy, removeCopy, removeEntry, removePlay, requestOnPlex, saveReview, setProgress, setRating, setRatingShared, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
 import { AboutFacts, CastRow, RottenTomatoes, Screenshots, SeasonList, Trailers } from "@/components/about";
 import { PoweredByBgg } from "@/components/bgg";
+import { CopyPhotos } from "@/components/copy-photo";
 import { PlayForm } from "@/components/play-log";
 import { Poster } from "@/components/poster";
 import { Sheet } from "@/components/sheet";
@@ -123,6 +124,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         <ul className="flex flex-col gap-2">
           {where.copies.map((c) => (
             <li key={c.id} className="flex items-center gap-3">
+              <CopyPhotos ids={c.photoIds} of={`the ${copyLabel(c)} copy`} className="size-14" />
               <Tag>{copyLabel(c)}</Tag>
               <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{[isGame && c.medium === "digital" && c.format !== "digital_other" ? "Digital" : null, c.edition].filter(Boolean).join(" · ")}</span>
               <form action={removeCopy}>

@@ -9,8 +9,9 @@ import { requireUser } from "@/lib/auth";
 import { isOneProduct, normalizeBarcode, type KindHint } from "@/lib/barcode";
 import { candidatesFor, lookupBarcode, withOwned, type Candidate, type Candidates, type ScanResult } from "@/lib/barcode-lookup";
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
-import { COVER_MAX_BYTES, lookupCover } from "@/lib/cover-lookup";
+import { lookupCover } from "@/lib/cover-lookup";
 import { PHYSICAL_FORMATS, platformFor } from "@/lib/labels";
+import { readPhoto } from "@/lib/photo";
 import { getTitle } from "@/lib/queries";
 
 export async function scanLookup(raw: string): Promise<ScanResult | { error: string }> {
@@ -27,10 +28,8 @@ const reading = new Set<string>();
 export async function coverLookup(form: FormData): Promise<ScanResult | { error: string }> {
     const user = await requireUser();
     if (!aiConfigured()) return { error: "Reading covers is not set up here. Scan the barcode instead." };
-    const photo = form.get("photo");
-    if (!(photo instanceof Blob) || photo.size === 0 || photo.size > COVER_MAX_BYTES) return { error: "That photo could not be used. Try another." };
-    const jpeg = Buffer.from(await photo.arrayBuffer());
-    if (jpeg.readUIntBE(0, Math.min(3, jpeg.length)) !== 0xffd8ff) return { error: "That photo could not be used. Try another." };
+    const jpeg = await readPhoto(form.get("photo"));
+    if (!jpeg) return { error: "That photo could not be used. Try another." };
     if (reading.has(user.id)) return { error: "Still reading your last photo. Try again in a moment." };
     reading.add(user.id);
     try {
@@ -60,6 +59,8 @@ export type SaveScan = {
     candidate?: Pick<Candidate, "kind" | "source" | "sourceId" | "name">;
     /** For an unidentified copy, the name to show for it. */
     label?: string;
+    /** The photo of its cover, a JPEG, to keep with the copy. */
+    photo?: Blob | null;
 };
 
 export async function saveScan(input: SaveScan): Promise<{ ok: true; name: string } | { error: string }> {
@@ -68,6 +69,8 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
     const format = String(input.format ?? "") as (typeof schema.copyFormat.enumValues)[number];
     if (input.code && !code) return { error: "That is not a barcode." };
     if (!schema.copyFormat.enumValues.includes(format)) return { error: "Choose a format." };
+    const jpeg = input.photo ? await readPhoto(input.photo) : null;
+    if (input.photo && !jpeg) return { error: "That photo could not be saved. Skip this one and take another." };
 
     let titleId: string | null = null;
     let name = String(input.label ?? "").trim().slice(0, 200);
@@ -89,7 +92,7 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
 
     const remember = code !== null && isOneProduct(code, format);
     await db.transaction(async (tx) => {
-        await tx.insert(schema.copies).values({
+        const [copy] = await tx.insert(schema.copies).values({
             householdId: user.householdId,
             titleId,
             label: titleId ? null : name,
@@ -99,7 +102,8 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
             edition: String(input.edition ?? "").trim().slice(0, 200) || null,
             barcode: remember ? code : null,
             addedBy: user.id,
-        });
+        }).returning({ id: schema.copies.id });
+        if (jpeg) await tx.insert(schema.photos).values({ householdId: user.householdId, copyId: copy.id, jpeg, takenBy: user.id });
         // Owning something puts it in the library, with no status until there is a plan for it.
         if (titleId) await tx.insert(schema.entries).values({ userId: user.id, titleId }).onConflictDoNothing();
         if (!code || !remember) return;

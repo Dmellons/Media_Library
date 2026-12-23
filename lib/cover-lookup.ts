@@ -1,16 +1,14 @@
 // lib/cover-lookup.ts — which title a photo of a cover shows.
 //
 // The household's own AI server reads the cover, and the title it reads is
-// searched for like any other. The photo goes nowhere else and is not kept.
+// searched for like any other. The photo goes nowhere else, and is kept only if
+// the scan is then saved to the shelf (saveScan in app/scan-actions.ts).
 import "server-only";
 import { askModel, CannotSeeError } from "./ai";
 import type { CurrentUser } from "./auth";
 import { candidatesFor, withOwned, type Candidates, type ScanResult } from "./barcode-lookup";
 import { clearMatch, COVER_PROMPT, coverName, coverQueries, parseCover } from "./cover";
 import { metronConfigured } from "./metron";
-
-/** The largest photo taken. The scan screen shrinks its photos well below this. */
-export const COVER_MAX_BYTES = 1_000_000;
 
 export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: Buffer): Promise<ScanResult | { error: string }> {
     let answer: string;

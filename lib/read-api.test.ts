@@ -77,8 +77,8 @@ test("availability separates Plex, discs, paid-for services, other services and 
     const where = new Map([["title-Film", {
         onPlex: true,
         copies: [
-            { id: "1", format: "bluray_4k", medium: "physical" as const, platform: null, edition: null },
-            { id: "2", format: "digital_other", medium: "digital" as const, platform: null, edition: null },
+            { id: "1", format: "bluray_4k", medium: "physical" as const, platform: null, edition: null, photoIds: [] },
+            { id: "2", format: "digital_other", medium: "digital" as const, platform: null, edition: null, photoIds: [] },
         ],
         services: [service("Max", "stream", true), service("Max", "ads", true), service("Hulu", "stream", false), service("Apple TV", "rent", true), service("Apple TV", "buy", true)],
     }]]);

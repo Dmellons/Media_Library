@@ -7,15 +7,16 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
+import { readPlayers } from "@/lib/game-night";
 import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
 import { advance, canTrack, showProgress } from "@/lib/progress";
 import { plexConfigured } from "@/lib/plex";
 import { beginPlexSync, finishPlexSync } from "@/lib/plex-sync";
-import { getHousehold, getTitle } from "@/lib/queries";
+import { getCopy, getHousehold, getTitle } from "@/lib/queries";
 
 const text = (form: FormData, name: string) => {
     const value = form.get(name);
@@ -186,6 +187,66 @@ export async function removeCopy(form: FormData) {
     const copyId = text(form, "copyId");
     if (!/^[0-9a-f-]{36}$/i.test(copyId)) return;
     await db.delete(schema.copies).where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, user.householdId)));
+    refreshAll();
+    if (text(form, "then") === "shelf") redirect("/shelf");
+}
+
+/** Says which title a copy saved with just a name is, and remembers it for the copy's barcode. */
+export async function matchCopy(form: FormData) {
+    const user = await requireUser();
+    const copy = await getCopy(user, text(form, "copyId"));
+    const key = parseTitleKey(text(form, "kind"), text(form, "source"), text(form, "sourceId"));
+    if (!copy || copy.titleId || !key) return;
+    const titleId = await ensureTitle(key, text(form, "name").slice(0, 300) || "Untitled");
+    await db.transaction(async (tx) => {
+        await tx.update(schema.copies).set({ titleId, label: null }).where(eq(schema.copies.id, copy.id));
+        await tx.insert(schema.entries).values({ userId: user.id, titleId }).onConflictDoNothing();
+        if (copy.barcode) {
+            await tx.insert(schema.barcodes).values({ code: copy.barcode, format: copy.format }).onConflictDoNothing();
+            await tx.insert(schema.barcodeTitles).values({ code: copy.barcode, titleId }).onConflictDoNothing();
+            await tx
+                .update(schema.barcodes)
+                .set({ confirmedByCount: sql`${schema.barcodes.confirmedByCount} + 1` })
+                .where(eq(schema.barcodes.code, copy.barcode));
+        }
+    });
+    refreshAll();
+    redirect(`/title/${titleId}`);
+}
+
+// ---------------------------------------------------------------------------
+// Plays
+// ---------------------------------------------------------------------------
+
+/** Records that the household played a board game. */
+export async function logPlay(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title || title.kind !== "board_game") return;
+    // A play has a day, not a time. Noon keeps it on that day in any time zone nearby.
+    const playedAt = new Date(`${text(form, "date")}T12:00:00Z`);
+    if (Number.isNaN(playedAt.getTime()) || playedAt.getTime() > Date.now() + 36 * 60 * 60 * 1000) return;
+    const minutes = Number(text(form, "minutes"));
+    const { members } = await getHousehold(user.householdId);
+    await db.insert(schema.plays).values({
+        householdId: user.householdId,
+        titleId: title.id,
+        playedAt,
+        durationMinutes: Number.isInteger(minutes) && minutes >= 1 && minutes <= 2880 ? minutes : null,
+        players: readPlayers(text(form, "players"), members.map((m) => m.id)),
+        notes: text(form, "notes").slice(0, 500) || null,
+        loggedBy: user.id,
+    });
+    // A game played at a friend's belongs in the library too, with no status.
+    await db.insert(schema.entries).values({ userId: user.id, titleId: title.id }).onConflictDoNothing();
+    refreshAll();
+}
+
+export async function removePlay(form: FormData) {
+    const user = await requireUser();
+    const playId = text(form, "playId");
+    if (!/^[0-9a-f-]{36}$/i.test(playId)) return;
+    await db.delete(schema.plays).where(and(eq(schema.plays.id, playId), eq(schema.plays.householdId, user.householdId)));
     refreshAll();
 }
 

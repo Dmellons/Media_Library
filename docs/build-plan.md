@@ -38,10 +38,10 @@ Decisions made while building, easy to change:
    works too. A new code is looked up once at UPCitemdb's free tier (100 a day,
    no key), its product name is cleaned into a search and a format guess, and
    the person confirms the title and format. The pairing is kept, so a code
-   scanned again is matched instantly with no outside call. A scan with no match
-   (every board game until BGG is connected) is saved with just a name and shows
-   on the Shelf as "Not matched to a title yet". Still to do: matching those
-   later, and box sets (one code, several films).
+   scanned again is matched instantly with no outside call. Board games are looked
+   up at BoardGameGeek, with the shop's wording taken off the name. A scan with
+   no match is saved with just a name, and tapping it on the Shelf finds its
+   title later. Still to do: box sets (one code, several films).
 2. **Plex sync: built** (`lib/plex*.ts`, Settings > Plex for admins). The daily
    job or "Sync now" reads every film and show library on the server, matches
    items by TMDB id (or IMDb / TheTVDB id through TMDB), and makes `plex_items`
@@ -50,8 +50,14 @@ Decisions made while building, easy to change:
    are saved with a name and year; the daily job fills them in after the ones
    people track. Still to do: watched state from Plex, and a link that opens a
    title in Plex.
-3. **Board games and plays.** Search and details from BoardGameGeek, a play log,
-   game night. Waiting on `BGG_API_TOKEN`.
+3. **Board games and plays: built** (`lib/bgg.ts`). Discover searches
+   BoardGameGeek beside the rest, with chips to search one kind alone. A title
+   page shows how many a game is best with, difficulty, designers, mechanics and
+   expansions, and holds the play log: who played, who won, when, how long.
+   Game night (`/shelf/game-night`) lists the household's games that suit the
+   players, time and difficulty, best fit first, then the longest unplayed, and
+   can pick one. Expansions are on the shelf but not in Game night. Still to do:
+   importing a BoardGameGeek collection and its plays, and statistics.
 4. **Suggestions with feedback: built**, on Discover (`lib/suggest.ts`,
    `lib/taste.ts`). "For you" starts from the titles a person rates highest,
    favourites, finishes or queues, asks TMDB and IGDB what is similar, and ranks

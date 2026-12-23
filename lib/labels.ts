@@ -81,22 +81,32 @@ export function runtimeLabel(minutes: number | null | undefined): string | null 
     return h ? (m ? `${h}h ${m}m` : `${h}h`) : `${m}m`;
 }
 
+/** "2–4 players", "1 player". */
+export function playersLabel(d: { minPlayers?: number; maxPlayers?: number } | null | undefined): string | null {
+    if (!d?.minPlayers) return null;
+    const { minPlayers: min, maxPlayers: max } = d;
+    return max && max > min ? `${min}–${max} players` : `${min} ${min === 1 ? "player" : "players"}`;
+}
+
+/** "45m–1h 30m", or the one length when the box gives only one. */
+export function playTimeLabel(t: { runtimeMinutes?: number | null; details?: { minMinutes?: number } | null }): string | null {
+    return [runtimeLabel(t.details?.minMinutes), runtimeLabel(t.runtimeMinutes)].filter(Boolean).join("–") || null;
+}
+
 type MetaTitle = {
     kind: Kind;
     year?: number | null;
     runtimeMinutes?: number | null;
-    details?: { seasons?: number; minPlayers?: number; maxPlayers?: number } | null;
+    details?: { seasons?: number; minPlayers?: number; maxPlayers?: number; isExpansion?: boolean } | null;
 };
 
 /** The grey line under a title: "Movie · 2024 · 2h 46m". */
 export function metaLine(t: MetaTitle): string {
-    const parts: string[] = [KIND_LABELS[t.kind]];
+    const parts: string[] = [t.details?.isExpansion ? "Expansion" : KIND_LABELS[t.kind]];
     if (t.year) parts.push(String(t.year));
     if (t.kind === "tv" && t.details?.seasons) parts.push(`${t.details.seasons} season${t.details.seasons === 1 ? "" : "s"}`);
-    if (t.kind === "board_game" && t.details?.minPlayers) {
-        const { minPlayers: min, maxPlayers: max } = t.details;
-        parts.push(`${max && max !== min ? `${min}–${max}` : min} players`);
-    }
+    const players = t.kind === "board_game" && playersLabel(t.details);
+    if (players) parts.push(players);
     if (t.kind !== "video_game") {
         const runtime = runtimeLabel(t.runtimeMinutes);
         if (runtime) parts.push(runtime);

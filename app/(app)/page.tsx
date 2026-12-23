@@ -86,7 +86,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
           {picks.map((t, i) => (
             <li key={t.id}>
               <Link href={`/title/${t.id}`} className="flex flex-col gap-2">
-                <Poster name={t.name} url={t.posterUrl} sizes="(min-width: 1024px) 210px, (min-width: 640px) 30vw, 45vw" className="w-full rounded-[10px]" showName priority={i < 4} />
+                <Poster name={t.name} url={t.posterUrl} fullUrl={t.details.imageUrl} sizes="(min-width: 1024px) 210px, (min-width: 640px) 30vw, 45vw" className="w-full rounded-[10px]" showName priority={i < 4} />
                 <div className="leading-snug font-semibold">{t.name}</div>
                 <div className="text-[13px] text-muted">{metaLine(t)}</div>
                 <div>

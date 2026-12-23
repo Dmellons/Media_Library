@@ -39,6 +39,30 @@ export const readConsole = (rawTitle: string): string | null => CONSOLES.find(([
 
 const BOARD_GAME = /\b(board ?game|card game|tabletop|expansion|\d+\s*-\s*\d+\s*players?|ages \d+\+)\b/i;
 
+const PUBLISHERS =
+    /\b(stonemaier( games)?|ravensburger|hasbro( gaming)?|mattel( games)?|asmodee|z-?man( games)?|days of wonder|fantasy flight( games)?|catan studios?|cmon|rio grande( games)?|czech games edition|gamewright|renegade( game studios)?|alderac( entertainment group)?|iello|space cowboys|repos production|next move( games)?|plan b games|pandasaurus( games)?|leder games|cephalofair( games)?|north star games|usaopoly|the op( games)?|spin master( games)?|buffalo games|parker brothers|milton bradley|lookout games|thames (&|and) kosmos|kosmos|floodgate games|bezier games|gamelyn games|flatout games|greater than games|roxley|restoration games)\b/gi;
+const SALES_TALK = /\b(ages? \d+( ?\+| (and|&) up)?|\d+ ?\+|(for )?\d+ ?(-|to) ?\d+ players?|\d+ players?|(for )?(adults?|kids|teens|families|family)( (and|&) (adults?|kids|teens|families|family))*|strategy|party|(board|card|dice) ?game|tabletop|new|sealed|(base|core) (game|set)|english( (edition|version))?|games?)\b/gi;
+
+const tidy = (text: string) =>
+    text
+        .replace(/[™®©]/g, "")
+        .replace(/\s{2,}/g, " ")
+        .replace(/^[\s,:&–-]+|[\s,:&–-]+$/g, "");
+
+/**
+ * What to search BoardGameGeek for, best guess first. Shops add the publisher
+ * and a sales line to a game's name, and BoardGameGeek finds nothing unless
+ * every word it is given is in the name.
+ */
+export function boardGameQueries(name: string): string[] {
+    const whole = tidy(name);
+    const plain = tidy(whole.replace(PUBLISHERS, " ").replace(SALES_TALK, " "));
+    // "Wingspan - A Bird-Collection, Engine-Building Game": the name comes before the dash.
+    // "Azul by Next Move" and "Horrified for Ages 10 & Up" end the same way.
+    const first = tidy(plain.split(/\s[-–—|]\s|[:,|]|\s(?:by|for)(?:\s|$)/i)[0]);
+    return [...new Set([whole, plain, first])].filter((q) => q.length >= 2);
+}
+
 /** What a lookup's product name and category suggest: what to search for, which kind of title, and the copy's format. */
 export function readProduct(rawTitle: string, category = ""): { query: string; kind: KindHint; format: Format | null } {
     const text = `${rawTitle} ${category}`;

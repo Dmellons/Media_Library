@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeBarcode, readConsole, readProduct } from "./barcode";
+import { boardGameQueries, normalizeBarcode, readConsole, readProduct } from "./barcode";
 
 test("UPC-A becomes the equal EAN-13", () => {
     assert.equal(normalizeBarcode("883929543236"), "0883929543236");
@@ -46,4 +46,20 @@ test("the console comes out of the product name", () => {
     assert.equal(readConsole("Mario Kart World for Nintendo Switch 2"), "Switch 2");
     assert.equal(readConsole("Mario Kart 8 Deluxe for Nintendo Switch"), "Switch");
     assert.equal(readConsole("The Matrix [Blu-ray]"), null);
+});
+
+test("a shop's board game name is cut down to the game's own", () => {
+    const last = (raw: string) => boardGameQueries(readProduct(raw, "Toys & Games > Board Games").query).at(-1);
+    assert.equal(last("Stonemaier Games: Wingspan (Base Game) by Elizabeth Hargrave"), "Wingspan");
+    assert.equal(last("Azul Board Game by Next Move"), "Azul");
+    assert.equal(last("Ravensburger Horrified: Universal Monsters Strategy Board Game for Ages 10 & Up"), "Horrified");
+    assert.equal(last("Ticket to Ride Board Game | Family Game for Adults and Kids | Ages 8+ | 2-5 Players"), "Ticket to Ride");
+    assert.equal(last("CATAN Board Game - Trade, Build, Settle"), "CATAN");
+    assert.equal(last("7 Wonders Duel"), "7 Wonders Duel");
+    assert.deepEqual(boardGameQueries("Wingspan"), ["Wingspan"]);
+});
+
+test("the whole name is tried first, so a name with sales words in it is still found", () => {
+    assert.equal(boardGameQueries("The Game of Life")[0], "The Game of Life");
+    assert.equal(boardGameQueries("Family")[0], "Family");
 });

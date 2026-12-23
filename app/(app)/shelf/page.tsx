@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Poster } from "@/components/poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { STATUS_LABELS, copyLabel, metaLine, runtimeLabel } from "@/lib/labels";
+import { STATUS_LABELS, copyLabel, metaLine, playersLabel, playTimeLabel } from "@/lib/labels";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Shelf" };
@@ -50,6 +50,8 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
 
   let rows = groups[show];
   if (show === "board") {
+    // An expansion is not something to play by itself.
+    if (players[0] !== "any") rows = rows.filter(({ first }) => !first.details?.isExpansion);
     rows = rows.filter(({ first }) => players[2](first.details?.minPlayers ?? 1, first.details?.maxPlayers ?? first.details?.minPlayers ?? 99));
   }
 
@@ -107,6 +109,18 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
       </ChipRow>
 
       {show === "board" && groups.board.length > 0 && (
+        <Link href="/shelf/game-night" className={`${CARD} flex min-h-14 items-center justify-between gap-3 px-4 py-3`}>
+          <span>
+            <span className="block font-semibold">Game night</span>
+            <span className="block text-[13px] text-muted">Find what suits who is here and how long you have</span>
+          </span>
+          <span aria-hidden="true" className="text-xl text-muted">
+            ›
+          </span>
+        </Link>
+      )}
+
+      {show === "board" && groups.board.length > 0 && (
         <div className="flex items-center gap-3">
           <span className="text-[13px] text-muted">Players</span>
           <ChipRow label="Players">
@@ -133,12 +147,12 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
             const name = c.name ?? c.label ?? "Unidentified";
             const played = c.titleId ? plays.get(c.titleId) : undefined;
             const note = !c.titleId
-              ? "Not matched to a title yet"
+              ? "Not matched yet. Tap to find it"
               : show === "board"
                 ? [
-                    c.details?.minPlayers ? `${c.details.minPlayers}${c.details.maxPlayers && c.details.maxPlayers !== c.details.minPlayers ? `–${c.details.maxPlayers}` : ""} players` : null,
-                    runtimeLabel(c.runtimeMinutes),
-                    played ? `Played ${played.count} ${played.count === 1 ? "time" : "times"}` : "Not played yet",
+                    playersLabel(c.details),
+                    playTimeLabel(c),
+                    c.details?.isExpansion ? null : played ? `Played ${played.count} ${played.count === 1 ? "time" : "times"}` : "Not played yet",
                   ]
                     .filter(Boolean)
                     .join(" · ")
@@ -153,22 +167,19 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
                   <div className="truncate text-[13px] text-muted">{[c.edition, note].filter(Boolean).join(" · ")}</div>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
-                  {formats.slice(0, 2).map((f) => (
-                    <Tag key={f}>{f}</Tag>
-                  ))}
+                  {/* In the board game section every tag would say the same. */}
+                  {show === "board"
+                    ? c.details?.isExpansion && <Tag>Expansion</Tag>
+                    : formats.slice(0, 2).map((f) => <Tag key={f}>{f}</Tag>)}
                 </div>
               </>
             );
             const className = `${CARD} flex min-h-[68px] items-center gap-3 px-3 py-2.5`;
             return (
               <li key={c.titleId ?? c.copyId}>
-                {c.titleId ? (
-                  <Link href={`/title/${c.titleId}`} className={className}>
-                    {body}
-                  </Link>
-                ) : (
-                  <div className={className}>{body}</div>
-                )}
+                <Link href={c.titleId ? `/title/${c.titleId}` : `/shelf/match/${c.copyId}`} className={className}>
+                  {body}
+                </Link>
               </li>
             );
           })}

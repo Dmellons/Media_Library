@@ -12,6 +12,7 @@
     "db:studio": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs studio",
     "export:appwrite": "tsx --env-file=../watchlist/.env scripts/export-appwrite.ts",
     "migrate:dry-run": "tsx --env-file=.env scripts/migrate-from-watchlist.ts",
+    "bgg:check": "tsx --env-file=.env scripts/check-bgg.ts",
     "test": "tsx --test migration/*.test.ts lib/*.test.ts",
     "migrate:load": "tsx --env-file=.env scripts/load-migration.ts"
   },
@@ -20,6 +21,7 @@
     "@zxing/library": "^0.23.0",
     "arctic": "^3.7.0",
     "drizzle-orm": "^0.45.4",
+    "fast-xml-parser": "^5.12.1",
     "next": "16.5.3",
     "pg": "^8.23.1",
     "react": "19.3.1",

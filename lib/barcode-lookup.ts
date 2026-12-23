@@ -8,7 +8,8 @@ import "server-only";
 import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
-import { readConsole, readProduct, type Format, type KindHint } from "./barcode";
+import { bggConfigured, searchBoardGames } from "./bgg";
+import { boardGameQueries, readConsole, readProduct, type Format, type KindHint } from "./barcode";
 import { searchGames } from "./igdb";
 import { copyLabel, platformFor, type Kind } from "./labels";
 import { searchTmdb } from "./tmdb";
@@ -42,6 +43,8 @@ export type ScanResult = {
     confirmed: Candidate[];
     /** Search results for the product name, when nothing is confirmed yet. */
     candidates: Candidate[];
+    /** The search could not be made, so `candidates` says nothing. */
+    searchFailed: boolean;
     /** What the copies with this code that the household already has are called. */
     alreadyOwned: string[];
 };
@@ -65,22 +68,36 @@ async function upcLookup(code: string): Promise<{ title: string; category: strin
     }
 }
 
-/** Movies, shows or games matching a name, with the ones already in the app marked. */
-export async function candidatesFor(query: string, kind: KindHint): Promise<Candidate[]> {
-    if (!query.trim() || kind === "board_game") return [];
+/** Board games for a product name, trying the name with less and less of the shop's wording. */
+async function boardGames(query: string) {
+    for (const q of boardGameQueries(query)) {
+        const games = await searchBoardGames(q);
+        if (games.length) return games;
+    }
+    return [];
+}
+
+export type Candidates = { candidates: Candidate[]; failed: boolean };
+
+/** Movies, shows, video games or board games matching a name, with the ones already in the app marked. */
+export async function candidatesFor(query: string, kind: KindHint): Promise<Candidates> {
+    if (!query.trim()) return { candidates: [], failed: false };
+    if (kind === "board_game" && !bggConfigured()) return { candidates: [], failed: true };
     let found: Omit<Candidate, "titleId">[] = [];
     try {
-        if (kind === "video_game") {
+        if (kind === "board_game") {
+            found = (await boardGames(query)).map((g) => ({ kind: "board_game" as const, source: "bgg" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
+        } else if (kind === "video_game") {
             found = (await searchGames(query)).map((g) => ({ kind: "video_game" as const, source: "igdb" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
         } else {
             found = (await searchTmdb(query)).map((r) => ({ kind: r.kind, source: "tmdb" as const, sourceId: r.sourceId, name: r.name, year: r.year, posterUrl: r.posterUrl }));
         }
     } catch (error) {
         console.error("Candidate search failed:", error);
-        return [];
+        return { candidates: [], failed: true };
     }
     found = found.slice(0, 6);
-    if (found.length === 0) return [];
+    if (found.length === 0) return { candidates: [], failed: false };
     const known = await db
         .select({ id: schema.titles.id, kind: schema.titles.kind, source: schema.titles.source, sourceId: schema.titles.sourceId })
         .from(schema.titles)
@@ -89,7 +106,7 @@ export async function candidatesFor(query: string, kind: KindHint): Promise<Cand
             sql`, `,
         )})`);
     const idOf = new Map(known.map((k) => [`${k.source}:${k.kind}:${k.sourceId}`, k.id]));
-    return found.map((f) => ({ ...f, titleId: idOf.get(`${f.source}:${f.kind}:${f.sourceId}`) ?? null }));
+    return { candidates: found.map((f) => ({ ...f, titleId: idOf.get(`${f.source}:${f.kind}:${f.sourceId}`) ?? null })), failed: false };
 }
 
 export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code: string): Promise<ScanResult> {
@@ -136,6 +153,7 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
     const format = (stored?.format as Format | null | undefined) ?? read.format;
     const kind: KindHint =
         confirmed[0]?.kind === "video_game" ? "video_game" : confirmed[0]?.kind === "board_game" ? "board_game" : format === "board_game" ? "board_game" : format === "game_disc" || format === "game_cartridge" ? "video_game" : read.kind;
+    const search = confirmed.length ? { candidates: [], failed: false } : await candidatesFor(read.query, kind);
 
     return {
         code,
@@ -146,7 +164,8 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
         platform: format && rawTitle ? platformFor(format, readConsole(`${rawTitle} ${category}`)) : null,
         query: read.query,
         confirmed,
-        candidates: confirmed.length ? [] : await candidatesFor(read.query, kind),
+        candidates: search.candidates,
+        searchFailed: search.failed,
         alreadyOwned: owned.map(copyLabel),
     };
 }

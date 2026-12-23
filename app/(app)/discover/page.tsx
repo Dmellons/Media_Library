@@ -1,22 +1,48 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { Suspense } from "react";
-import { addTitle } from "@/app/actions";
-import { Poster } from "@/components/poster";
-import { Submit } from "@/components/submit";
+import { PoweredByBgg } from "@/components/bgg";
+import { SearchResult } from "@/components/search-result";
 import { AskForm, AskedFor, FindingSuggestions, ForYou } from "@/components/suggestions";
-import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Empty, FIELD, PageTitle, ServiceBadges, Tag } from "@/components/ui";
+import { BUTTON_PRIMARY, CARD, Chip, ChipRow, Empty, FIELD, PageTitle, SectionTitle } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai";
-import { requireUser } from "@/lib/auth";
-import { KIND_LABELS, STATUS_LABELS, copyLabel } from "@/lib/labels";
-import { searchEverything, type SearchResult } from "@/lib/search";
+import { requireUser, type CurrentUser } from "@/lib/auth";
+import { bggConfigured } from "@/lib/bgg";
+import { searchBoardShelf, searchEverything, type SearchPart } from "@/lib/search";
 import { ASK_LENGTH } from "@/lib/taste";
 
 export const metadata: Metadata = { title: "Discover" };
 
-function openHref(r: SearchResult): string {
-  if (r.titleId) return `/title/${r.titleId}`;
-  return `/discover/open?${new URLSearchParams({ kind: r.kind, source: r.source, sourceId: r.sourceId, name: r.name })}`;
+const PARTS: [SearchPart | undefined, string][] = [
+  [undefined, "Everything"],
+  ["screen", "Movies and shows"],
+  ["games", "Video games"],
+  ["board", "Board games"],
+];
+
+/** BoardGameGeek's answer takes a few seconds, so it arrives after the rest of the page. */
+async function BoardGames({ user, q, most }: { user: CurrentUser; q: string; most: number }) {
+  const results = await searchBoardShelf(user, q, most);
+  if (!results) {
+    return (
+      <p role="alert" className={`${CARD} border border-line-strong px-4 py-3 text-sm`}>
+        BoardGameGeek could not be reached just now, so board games are missing.
+      </p>
+    );
+  }
+  return (
+    <>
+      {results.length === 0 ? (
+        <Empty>No board games found for “{q}”.</Empty>
+      ) : (
+        <ul className="flex flex-col gap-2.5">
+          {results.map((r) => (
+            <SearchResult key={r.sourceId} result={r} />
+          ))}
+        </ul>
+      )}
+      <PoweredByBgg />
+    </>
+  );
 }
 
 export default async function Discover({ searchParams }: PageProps<"/discover">) {
@@ -28,7 +54,10 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
   };
   const q = one("q").slice(0, 100);
   const asked = one("asked").slice(0, ASK_LENGTH);
-  const outcome = q.length >= 2 ? await searchEverything(user, q) : null;
+  const board = bggConfigured();
+  const parts = PARTS.filter(([part]) => part !== "board" || board);
+  const only = parts.find(([part]) => part && part === one("in"))?.[0];
+  const outcome = q.length >= 2 ? (only === "board" ? { results: [], failed: [] } : await searchEverything(user, q, only)) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -36,13 +65,24 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
 
       <form action="/discover" role="search" className="flex flex-col gap-2">
         <label htmlFor="q" className="text-[13px] text-muted">
-          Search movies, shows and video games
+          {board ? "Search movies, shows, video games and board games" : "Search movies, shows and video games"}
         </label>
+        {only && <input type="hidden" name="in" value={only} />}
         <div className="flex gap-2">
           <input key={q} id="q" type="search" name="q" defaultValue={q} enterKeyHint="search" className={`${FIELD} min-h-[52px] text-[17px]`} />
           <button className={`${BUTTON_PRIMARY} min-h-[52px] shrink-0`}>Search</button>
         </div>
       </form>
+
+      {outcome && (
+        <ChipRow label="Kind">
+          {parts.map(([part, label]) => (
+            <Chip key={label} href={`/discover?${new URLSearchParams({ q, ...(part && { in: part }) })}`} active={part === only}>
+              {label}
+            </Chip>
+          ))}
+        </ChipRow>
+      )}
 
       {outcome?.failed.map((what) => (
         <p key={what} role="alert" className={`${CARD} border border-line-strong px-4 py-3 text-sm`}>
@@ -50,73 +90,30 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
         </p>
       ))}
 
-      {outcome && outcome.results.length === 0 && outcome.failed.length === 0 && <Empty>Nothing found for “{q}”.</Empty>}
+      {outcome && outcome.results.length === 0 && only !== "board" && outcome.failed.length === 0 && <Empty>{board && !only ? `No movies, shows or video games found for “${q}”.` : `Nothing found for “${q}”.`}</Empty>}
 
       {outcome && outcome.results.length > 0 && (
         <>
           <ul className="flex flex-col gap-2.5">
-            {outcome.results.map((r) => {
-              const isGame = r.kind === "video_game";
-              const owned = [...new Set(r.copies.map(copyLabel))];
-              return (
-                <li key={`${r.source}:${r.kind}:${r.sourceId}`} className={`${CARD} flex flex-col gap-3 p-3 md:flex-row md:items-center md:gap-5 md:p-4`}>
-                  <Link href={openHref(r)} prefetch={false} className="flex min-w-0 flex-1 items-center gap-3 md:gap-5">
-                    <Poster name={r.name} url={r.posterUrl} sizes="56px" className="w-14" />
-                    <div className="min-w-0">
-                      <div className="font-semibold md:text-base">{r.name}</div>
-                      <div className="text-[13px] text-muted">
-                        {KIND_LABELS[r.kind]}
-                        {r.year ? ` · ${r.year}` : ""}
-                      </div>
-                    </div>
-                  </Link>
-                  <div className="grid grid-cols-2 gap-3 md:w-[420px] md:shrink-0">
-                    <div>
-                      <div className="text-xs font-semibold tracking-wider text-muted uppercase">Owned</div>
-                      {owned.length ? (
-                        <div className="mt-1 flex flex-wrap gap-1.5">
-                          {owned.map((o) => (
-                            <Tag key={o}>{o}</Tag>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="text-sm text-muted">Not owned</div>
-                      )}
-                    </div>
-                    <div>
-                      <div className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</div>
-                      {r.services.length ? (
-                        <div className="mt-1">
-                          <ServiceBadges services={r.services.slice(0, 5)} />
-                        </div>
-                      ) : (
-                        <div className="text-sm text-muted">{isGame ? "No subscription" : "Not streaming"}</div>
-                      )}
-                    </div>
-                  </div>
-                  {r.tracked ? (
-                    <Link href={openHref(r)} className={`${BUTTON_QUIET} md:w-36 md:shrink-0`}>
-                      {STATUS_LABELS[r.status ?? "none"]}
-                    </Link>
-                  ) : (
-                    <form action={addTitle} className="md:w-36 md:shrink-0">
-                      <input type="hidden" name="kind" value={r.kind} />
-                      <input type="hidden" name="source" value={r.source} />
-                      <input type="hidden" name="sourceId" value={r.sourceId} />
-                      <input type="hidden" name="name" value={r.name} />
-                      <input type="hidden" name="status" value="queued" />
-                      <Submit className={`${BUTTON_PRIMARY} w-full`}>Add to queue</Submit>
-                    </form>
-                  )}
-                </li>
-              );
-            })}
+            {outcome.results.map((r) => (
+              <SearchResult key={`${r.source}:${r.kind}:${r.sourceId}`} result={r} />
+            ))}
           </ul>
           <p className="text-[13px] text-muted">
-            A logo with a gold ring is a service your household pays for. A faded one carries the title, but you don&apos;t subscribe. Open a result to see the services by name. Open a result to
+            A logo with a gold ring is a service your household pays for. A faded one carries the title, but you don&apos;t subscribe. Open a result to see the services by name, to
             add a copy you own, or to give it a different status.
           </p>
         </>
+      )}
+
+      {outcome && board && (!only || only === "board") && (
+        <section className="flex flex-col gap-3">
+          {!only && <SectionTitle>Board games</SectionTitle>}
+          {/* The key brings the "searching" line back for each new search. */}
+          <Suspense key={`${q}:${only}`} fallback={<p role="status" className="text-muted">Searching BoardGameGeek…</p>}>
+            <BoardGames user={user} q={q} most={only ? 20 : 6} />
+          </Suspense>
+        </section>
       )}
 
       {q && !outcome && <p className="text-muted">Type at least two letters.</p>}

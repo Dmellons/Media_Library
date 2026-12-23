@@ -163,7 +163,18 @@ export type TitleDetails = {
     // board games
     minPlayers?: number;
     maxPlayers?: number;
+    /** The player counts BoardGameGeek's voters call best, and those they would play at. */
+    bestWith?: number[];
+    goodWith?: number[];
+    /** Minutes, when the box gives a range. `runtimeMinutes` holds the longer one. */
+    minMinutes?: number;
+    minAge?: number;
+    /** 1 (light) to 5 (heavy). */
     complexity?: number;
+    /** An expansion cannot be played by itself. */
+    isExpansion?: boolean;
+    /** The cover at full size: `posterUrl` is only 150 pixels tall for a board game. */
+    imageUrl?: string;
 };
 
 export type Person = {
@@ -228,6 +239,14 @@ export type TitleAbout = {
     releases?: { platform: string; date: string }[];
     /** Hours: the story in a hurry, at a normal pace, and everything. */
     timeToBeat?: { hastily?: number; normally?: number; completely?: number };
+    // board games
+    designers?: string[];
+    artists?: string[];
+    mechanics?: string[];
+    /** The game this expands. */
+    expands?: string[];
+    /** Place in BoardGameGeek's overall ranking. */
+    rank?: number;
 };
 
 export type Episode = {

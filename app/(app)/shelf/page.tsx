@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Poster } from "@/components/poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { STATUS_LABELS, copyLabel, metaLine, playersLabel, playTimeLabel } from "@/lib/labels";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
@@ -69,7 +70,7 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
         <PageTitle sub={`What the household owns.${others.length ? ` Shared with ${others.join(" and ")}.` : ""}`}>Shelf</PageTitle>
         <div className="flex flex-wrap gap-2">
           <Link href="/shelf/scan" className={`${BUTTON_PRIMARY} flex-1 md:flex-none`}>
-            Scan a barcode
+            {aiConfigured() ? "Scan barcode or cover" : "Scan a barcode"}
           </Link>
           <Link href="/discover" className={`${BUTTON_QUIET} flex-1 md:flex-none`}>
             Search instead

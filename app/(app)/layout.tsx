@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { BackButton, BottomNav, TopNav } from "@/components/nav";
 import { Sheet } from "@/components/sheet";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { firstName, getHousehold } from "@/lib/queries";
 
@@ -22,7 +23,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     </span>
   );
   const menu = [
-    { href: "/shelf/scan", label: "Scan a barcode", about: "Add a Blu-ray, a game disc or a board game" },
+    { href: "/shelf/scan", label: aiConfigured() ? "Scan a barcode or cover" : "Scan a barcode", about: "Add a Blu-ray, a game disc or a board game" },
     { href: "/shelf/game-night", label: "Game night", about: "What to play, by players and time" },
     { href: "/shelf/import", label: "Import games", about: "Steam, PlayStation, Xbox or a list of discs" },
     { href: "/settings", label: "Settings", about: "Your streaming services and household" },

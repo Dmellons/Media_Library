@@ -121,8 +121,9 @@ Done:
   (`/shelf/game-night`, `lib/game-night.ts`). Needs `BGG_API_TOKEN`; no migration.
   BoardGameGeek asks for few requests: they go one at a time and saved games are
   read weekly. Its logo (`components/bgg.tsx`) must stay wherever its data shows.
-  `npm run bgg:check` says whether the token works. Tested against the stand-in
-  (`BGG_BASE_URL`), not yet the real service.
+  `npm run bgg:check` says whether the token works. The token and
+  the reading of real answers were checked on web1 on 22 December 2026; the
+  screens were tested only against the stand-in (`BGG_BASE_URL`).
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

@@ -5,15 +5,19 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { IScannerControls } from "@zxing/browser";
 import { saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
-import type { Format } from "@/lib/barcode";
-import type { Candidate, ScanResult } from "@/lib/barcode-lookup";
+import type { Format, KindHint } from "@/lib/barcode";
+import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
+import { PoweredByBgg } from "./bgg";
 import { Poster } from "./poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD } from "./ui";
 
 const FORMATS: Format[] = ["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game"];
 
 type Choice = { type: "title"; candidate: Candidate } | { type: "none" } | null;
+/** What to search for: the format the person picked says more than the lookup did. */
+const kindFor = (format: Format | null, looked: KindHint): KindHint =>
+  format === "board_game" ? "board_game" : format === "game_disc" || format === "game_cartridge" ? "video_game" : format ? "screen" : looked;
 const keyOf = (c: Candidate) => `${c.source}:${c.kind}:${c.sourceId}`;
 
 /** `onCode` returns false to say "ignored, keep reading". */
@@ -88,7 +92,7 @@ export function Scanner() {
   const [edition, setEdition] = useState("");
   const [label, setLabel] = useState("");
   const [search, setSearch] = useState("");
-  const [searched, setSearched] = useState<Candidate[] | null>(null);
+  const [searched, setSearched] = useState<Candidates | null>(null);
   const [added, setAdded] = useState<{ name: string; format: string }[]>([]);
   const [pending, start] = useTransition();
   const firstChoice = useRef<HTMLButtonElement>(null);
@@ -168,7 +172,23 @@ export function Scanner() {
     });
   };
 
-  const options = [...(result?.confirmed ?? []), ...(searched ?? result?.candidates ?? [])].filter(
+  const kind = kindFor(format, result?.kind ?? "screen");
+  const searchFor = (k: KindHint) =>
+    start(async () => {
+      const mine = latest.current;
+      const found = await scanSearch(search, k);
+      if (mine === latest.current) setSearched(found);
+    });
+  /** Picking a format of another kind looks again, among titles of that kind. */
+  const pickFormat = (f: Format) => {
+    setFormat(f);
+    const next = kindFor(f, "screen");
+    if (next === kind || result?.confirmed.length) return;
+    setChoice(null);
+    if (search.trim().length >= 2) searchFor(next);
+  };
+
+  const options = [...(result?.confirmed ?? []), ...(searched?.candidates ?? result?.candidates ?? [])].filter(
     (c, i, all) => all.findIndex((o) => keyOf(o) === keyOf(c)) === i,
   );
 
@@ -253,8 +273,11 @@ export function Scanner() {
                 </button>
               );
             })}
-            {options.length === 0 && result.kind === "board_game" && (
-              <p className="text-sm text-muted">Board games can&apos;t be matched until BoardGameGeek is connected. Save it with a name for now.</p>
+            {kind === "board_game" && options.some((c) => c.source === "bgg") && <PoweredByBgg />}
+            {options.length === 0 && (searched ?? { failed: result.searchFailed }).failed && (
+              <p role="alert" className="text-sm text-muted">
+                {kind === "board_game" ? "BoardGameGeek" : "The search"} could not be reached just now. Search again in a moment, or save it with just a name and match it later from the Shelf.
+              </p>
             )}
 
             <div className="flex gap-2">
@@ -268,7 +291,7 @@ export function Scanner() {
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
                     e.preventDefault();
-                    start(async () => setSearched(await scanSearch(search, result.kind)));
+                    searchFor(kind);
                   }
                 }}
                 placeholder="Search for it"
@@ -278,13 +301,13 @@ export function Scanner() {
               <button
                 type="button"
                 disabled={pending}
-                onClick={() => start(async () => setSearched(await scanSearch(search, result.kind)))}
+                onClick={() => searchFor(kind)}
                 className={`${BUTTON_QUIET} shrink-0`}
               >
                 Search
               </button>
             </div>
-            {searched && searched.length === 0 && <p className="text-sm text-muted">Nothing found for “{search}”.</p>}
+            {searched && !searched.failed && searched.candidates.length === 0 && <p className="text-sm text-muted">Nothing found for “{search}”.</p>}
 
             <button
               type="button"
@@ -310,7 +333,7 @@ export function Scanner() {
                   key={f}
                   type="button"
                   aria-pressed={format === f}
-                  onClick={() => setFormat(f)}
+                  onClick={() => pickFormat(f)}
                   className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 font-medium whitespace-nowrap ${
                     format === f ? "border-accent bg-accent text-on-accent" : "border-line-strong"
                   }`}

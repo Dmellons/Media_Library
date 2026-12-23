@@ -1,8 +1,9 @@
-// The parts of a title's page that come from TMDB and IGDB: cast, seasons,
+// The parts of a title's page that come from TMDB, IGDB and BoardGameGeek: cast, seasons,
 // screenshots and the table of facts. Each shows only what the source gave.
 import Link from "next/link";
 import type { Person, TitleAbout, TitleDetails } from "@/db/schema";
-import { actorSearchUrl, dateLabel, hasAired, runtimeLabel, type Kind } from "@/lib/labels";
+import { andList, weightOf } from "@/lib/game-night";
+import { actorSearchUrl, dateLabel, hasAired, playTimeLabel, runtimeLabel, type Kind } from "@/lib/labels";
 import { hasWatched, type Position } from "@/lib/progress";
 import { Poster } from "./poster";
 import { Trailer } from "./trailer";
@@ -165,9 +166,13 @@ function facts(title: FactsTitle, region: string): [label: string, value: string
   const rating = a.score && `${a.score.value} / 10 from ${plural(a.score.votes, "vote")}`.replace(/\d{4,}/, (n) => Number(n).toLocaleString("en-US"));
   const ages = a.ageRatings && (title.kind === "video_game" ? Object.entries(a.ageRatings).map(([board, r]) => `${board} ${r}`).join(", ") : a.ageRatings[region]);
   const next = a.nextEpisode;
+  const { bestWith, complexity, minAge } = title.details;
+  const board = title.kind === "board_game";
 
   return [
     ...(a.crew ?? []).map(({ job, names }): [string, string] => [job, names.join(", ")]),
+    [a.designers?.length === 1 ? "Designer" : "Designers", list(a.designers)],
+    [a.artists?.length === 1 ? "Artist" : "Artists", list(a.artists)],
     [a.developers?.length === 1 ? "Developer" : "Developers", list(a.developers)],
     [a.publishers?.length === 1 ? "Publisher" : "Publishers", list(a.publishers)],
     [a.networks?.length === 1 ? "Network" : "Networks", list(a.networks)],
@@ -177,14 +182,20 @@ function facts(title: FactsTitle, region: string): [label: string, value: string
     ["Next episode", next && [`Season ${next.season}, episode ${next.episode}`, next.name, dateLabel(next.airDate)].filter(Boolean).join(" · ")],
     ["Status", title.details.showStatus],
     ["Episodes", title.details.episodes ? String(title.details.episodes) : null],
-    [title.kind === "tv" ? "Episode length" : "Length", runtimeLabel(title.runtimeMinutes)],
+    [board ? "Play time" : title.kind === "tv" ? "Episode length" : "Length", board ? playTimeLabel(title) : runtimeLabel(title.runtimeMinutes)],
+    ["Best with", bestWith?.length ? `${andList(bestWith)} ${bestWith.length === 1 && bestWith[0] === 1 ? "player" : "players"}` : null],
+    ["Difficulty", complexity && `${complexity} / 5 (${weightOf(complexity)})`],
+    ["Ages", minAge && `${minAge} and up`],
+    ["Mechanics", list(a.mechanics, 10)],
     ["Time to finish", a.timeToBeat && timeLine(a.timeToBeat)],
     ["Age rating", ages],
-    [title.kind === "video_game" ? "IGDB score" : "TMDB score", rating],
+    [board ? "BGG score" : title.kind === "video_game" ? "IGDB score" : "TMDB score", rating],
+    ["BGG rank", a.rank && `#${a.rank.toLocaleString("en-US")}`],
     ["Modes", list(a.modes)],
     ["View", list(a.perspectives)],
     ["Themes", list(a.themes)],
     ["Series", a.collection ?? list(a.series, 3)],
+    ["Expands", list(a.expands)],
     ["Expansions", list(a.expansions, 8)],
     ["Engine", list(a.engines, 3)],
     ["Original title", a.originalName],

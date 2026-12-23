@@ -4,7 +4,7 @@
 // see: their own entries, and their household's copies, services and Plex.
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
@@ -432,6 +432,52 @@ export async function shelf(viewer: Viewer) {
             .groupBy(schema.plays.titleId),
     ]);
     return { copies: copies as ShelfCopy[], services, plays: new Map(plays.map((p) => [p.titleId, p])) };
+}
+
+/** One of the household's copies, matched to a title or not. */
+export async function getCopy(viewer: Viewer, copyId: string) {
+    if (!/^[0-9a-f-]{36}$/i.test(copyId)) return null;
+    const [copy] = await db
+        .select()
+        .from(schema.copies)
+        .where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, viewer.householdId)))
+        .limit(1);
+    return copy ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Board games
+// ---------------------------------------------------------------------------
+
+/** Every board game the household owns, with when it was last played. */
+export async function ownedBoardGames(viewer: Viewer) {
+    return db
+        .select({ ...titleColumns, lastPlayed: max(schema.plays.playedAt) })
+        .from(schema.titles)
+        .leftJoin(schema.plays, and(eq(schema.plays.titleId, schema.titles.id), eq(schema.plays.householdId, viewer.householdId)))
+        .where(and(
+            eq(schema.titles.kind, "board_game"),
+            exists(db.select({ one: sql`1` }).from(schema.copies).where(and(eq(schema.copies.titleId, schema.titles.id), eq(schema.copies.householdId, viewer.householdId)))),
+        ))
+        .groupBy(schema.titles.id)
+        .orderBy(schema.titles.name);
+}
+
+/** The household's plays of a game, newest first. */
+export async function playsOf(viewer: Viewer, titleId: string) {
+    return db
+        .select({ id: schema.plays.id, playedAt: schema.plays.playedAt, durationMinutes: schema.plays.durationMinutes, players: schema.plays.players, notes: schema.plays.notes })
+        .from(schema.plays)
+        .where(and(eq(schema.plays.householdId, viewer.householdId), eq(schema.plays.titleId, titleId)))
+        .orderBy(desc(schema.plays.playedAt), desc(schema.plays.id));
+}
+
+/** Guests from the household's latest plays of any game, the most recent first. */
+export async function recentGuests(viewer: Viewer, most = 6): Promise<string[]> {
+    const rows = await db.select({ players: schema.plays.players }).from(schema.plays).where(eq(schema.plays.householdId, viewer.householdId)).orderBy(desc(schema.plays.playedAt)).limit(50);
+    const names = new Map<string, string>();
+    for (const { guestName } of rows.flatMap((r) => r.players)) if (guestName && !names.has(guestName.toLowerCase())) names.set(guestName.toLowerCase(), guestName);
+    return [...names.values()].slice(0, most);
 }
 
 // ---------------------------------------------------------------------------

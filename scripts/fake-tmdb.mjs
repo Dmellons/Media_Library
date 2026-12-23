@@ -9,7 +9,8 @@
 // STEAM_BASE_URL=http://localhost:4010/steam with any STEAM_API_KEY (profiles:
 // "stand-in", or "private" for one that shows nothing), and
 // PSN_BASE_URL=http://localhost:4010/psn (any code of 64 letters and digits;
-// one starting with "bad" is refused).
+// one starting with "bad" is refused). For board games, set
+// BGG_BASE_URL=http://localhost:4010/bgg and any BGG_API_TOKEN.
 //
 //   node scripts/fake-tmdb.mjs
 import { createServer } from "node:http";
@@ -126,7 +127,27 @@ const PRODUCTS = {
     "0012569828708": { title: "The Matrix Reloaded [Blu-ray]", category: "Media > DVDs & Videos" },
     "0711719541028": { title: "Hades - PlayStation 5", category: "Video Games" },
     "0630509627475": { title: "Wingspan Board Game", category: "Toys & Games > Games > Board Games" },
+    "0681706711003": { title: "Z-Man Games Pandemic - A Cooperative Strategy Board Game for Ages 8+", category: "Toys & Games > Games > Board Games" },
 };
+
+// BoardGameGeek. Search for "busy" to have it answer "ask again" once, or "down" to have it fail.
+const BOARD_GAMES = [
+    // id, name, year, players, best with, minutes, weight, votes, [the game it expands]
+    [266192, "Wingspan", 2019, [1, 5], [3], [40, 70], 2.48, 110000], [290448, "Wingspan: European Expansion", 2019, [1, 5], [3], [40, 70], 2.5, 16000, "Wingspan"],
+    [178900, "Codenames", 2015, [2, 8], [6, 8], [15, 15], 1.26, 95000], [30549, "Pandemic", 2008, [2, 4], [4], [45, 45], 2.4, 130000], [230802, "Azul", 2017, [2, 4], [2], [30, 45], 1.77, 90000],
+    [174430, "Gloomhaven", 2017, [1, 4], [3], [60, 120], 3.9, 65000], [900, "Wingspan Fan Edition", 2021, [2, 2], [], [0, 0], 0, 3], [901, "Pandemic: The Busy Down Edition", 2020, [2, 4], [], [30, 30], 1.5, 12],
+];
+let busy = false;
+const escape = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+function bggThing([id, name, year, players, best, minutes, weight, votes, expands]) {
+    const counts = Array.from({ length: players[1] }, (_, i) => i + 1);
+    const link = (type, value, more = "") => `<link type="boardgame${type}" id="1" value="${escape(value)}" ${more}/>`;
+    return `<item type="boardgame${expands ? "expansion" : ""}" id="${id}"><name type="primary" sortindex="1" value="${escape(name)}"/><description>A stand-in description.&amp;#10;&amp;#10;With a second paragraph &amp;mdash; long enough to wrap onto another line on a phone.</description>
+<yearpublished value="${year}"/><minplayers value="${players[0]}"/><maxplayers value="${players[1]}"/><poll name="suggested_numplayers" totalvotes="99">${counts.map((n) => `<results numplayers="${n}"><result value="Best" numvotes="${best.includes(n) ? 60 : 5}"/><result value="Recommended" numvotes="30"/><result value="Not Recommended" numvotes="${n === 1 ? 50 : 4}"/></results>`).join("")}</poll>
+<playingtime value="${minutes[1]}"/><minplaytime value="${minutes[0]}"/><maxplaytime value="${minutes[1]}"/><minage value="10"/>${link("category", "Animals")}${link("category", "Card Game")}${link("mechanic", "Hand Management")}${link("mechanic", "Set Collection")}
+${expands ? link("expansion", expands, 'inbound="true"') : link("expansion", `${name}: A Stand-in Expansion`)}${link("designer", "Dana Designer")}${link("artist", "Ari Artist")}${link("artist", "Bo Brush")}${link("publisher", "Example Games")}
+<statistics page="1"><ratings><usersrated value="${votes}"/><average value="8.04"/><ranks><rank type="subtype" id="1" name="boardgame" value="37"/></ranks><averageweight value="${weight}"/></ratings></statistics></item>`;
+}
 
 createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
@@ -152,6 +173,19 @@ createServer(async (req, res) => {
         const { start } = JSON.parse(url.searchParams.get("variables"));
         // Fewer at a time than asked for, as Sony may do.
         return json({ data: { purchasedTitlesRetrieve: { games: PSN_GAMES.slice(start, start + 4) } } });
+    }
+    if (url.pathname.startsWith("/bgg/")) {
+        const xml = (items, status = 200) => res.writeHead(status, { "content-type": "text/xml" }).end(`<?xml version="1.0" encoding="utf-8"?><items total="${items.length}" termsofuse="stand-in">${items.join("")}</items>`);
+        console.log(`bgg ${url.pathname}${url.search}`);
+        if (!/^Bearer \S/.test(req.headers.authorization ?? "")) return res.writeHead(401).end("Unauthorized");
+        if (url.pathname === "/bgg/thing") {
+            const ids = url.searchParams.get("id").split(",");
+            return ids.length > 20 ? res.writeHead(400).end() : xml(BOARD_GAMES.filter(([id]) => ids.includes(String(id))).map(bggThing));
+        }
+        const words = url.searchParams.get("query").toLowerCase().split(" ");
+        if (words.includes("down")) return res.writeHead(503).end();
+        if (words.includes("busy") && (busy = !busy)) return res.writeHead(202).end("<message>Your request has been accepted</message>");
+        return xml(BOARD_GAMES.filter(([, name]) => words.every((w) => name.toLowerCase().includes(w))).map(([id, name, year]) => `<item type="boardgame" id="${id}"><name type="primary" value="${escape(name)}"/><yearpublished value="${year}"/></item>`));
     }
     if (url.pathname === "/ai/v1/models") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "stand-in-model" }] }));
     if (url.pathname === "/ai/v1/chat/completions") {

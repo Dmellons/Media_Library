@@ -1,19 +1,21 @@
-// lib/search.ts — one search across TMDB and IGDB, with what the household
+// lib/search.ts — one search across TMDB and IGDB, and another of BoardGameGeek
+// (slower, so the page shows it when it arrives), with what the household
 // already has laid over the results.
 import "server-only";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
+import { searchBoardGames } from "./bgg";
 import { gamePassProviderIds } from "./catalog";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
 import { searchGames } from "./igdb";
-import type { Kind, Status } from "./labels";
+import { playersLabel, playTimeLabel, type Kind, type Status } from "./labels";
 import { getHousehold, knownTitles, PLEX_SERVICE, subscriptionServices, type CopyBadge, type ServiceBadge } from "./queries";
 import { searchTmdb, tmdbAvailability } from "./tmdb";
 
 export type SearchResult = {
     kind: Kind;
-    source: "tmdb" | "igdb";
+    source: "tmdb" | "igdb" | "bgg";
     sourceId: string;
     name: string;
     year: number | null;
@@ -26,22 +28,27 @@ export type SearchResult = {
     copies: CopyBadge[];
     onPlex: boolean;
     services: ServiceBadge[];
+    /** Board games only: "2–4 players · 1h 30m". */
+    note?: string;
 };
 
 export type SearchOutcome = { results: SearchResult[]; failed: ("movies and shows" | "video games")[] };
 
+/** Which part of Discover's search to make. */
+export type SearchPart = "screen" | "games" | "board";
+
 const SUBSCRIPTION = new Set(["stream", "free", "ads"]);
 
-export async function searchEverything(user: Pick<CurrentUser, "id" | "householdId">, query: string): Promise<SearchOutcome> {
+export async function searchEverything(user: Pick<CurrentUser, "id" | "householdId">, query: string, only?: SearchPart): Promise<SearchOutcome> {
     const household = await getHousehold(user.householdId);
     const failed: SearchOutcome["failed"] = [];
     const [screen, games] = await Promise.all([
-        searchTmdb(query).catch((error) => {
+        (only && only !== "screen" ? Promise.resolve([]) : searchTmdb(query)).catch((error) => {
             console.error("TMDB search failed:", error);
             failed.push("movies and shows");
             return [];
         }),
-        searchGames(query).catch((error) => {
+        (only && only !== "games" ? Promise.resolve([]) : searchGames(query)).catch((error) => {
             console.error("IGDB search failed:", error);
             failed.push("video games");
             return [];
@@ -105,4 +112,33 @@ export async function searchEverything(user: Pick<CurrentUser, "id" | "household
         }),
     );
     return { results, failed };
+}
+
+/** Board games matching a name, or null when BoardGameGeek could not be reached. */
+export async function searchBoardShelf(user: Pick<CurrentUser, "id" | "householdId">, query: string, most: number): Promise<SearchResult[] | null> {
+    let games;
+    try {
+        games = (await searchBoardGames(query)).slice(0, most);
+    } catch (error) {
+        console.error("BoardGameGeek search failed:", error);
+        return null;
+    }
+    const keys = games.map((g) => ({ kind: "board_game" as const, source: "bgg" as const, sourceId: g.sourceId }));
+    const known = await knownTitles(user, keys);
+    return games.map((g, i) => {
+        const hit = known.get(`bgg:board_game:${g.sourceId}`);
+        return {
+            ...keys[i],
+            name: g.name,
+            year: g.year,
+            posterUrl: g.posterUrl,
+            titleId: hit?.id ?? null,
+            tracked: hit?.tracked ?? false,
+            status: hit?.status ?? null,
+            copies: hit?.where.copies ?? [],
+            onPlex: false,
+            services: [],
+            note: [g.details.isExpansion && "Expansion", playersLabel(g.details), playTimeLabel(g)].filter(Boolean).join(" · "),
+        };
+    });
 }

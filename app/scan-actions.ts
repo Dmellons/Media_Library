@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { normalizeBarcode, type KindHint } from "@/lib/barcode";
-import { candidatesFor, lookupBarcode, type Candidate, type ScanResult } from "@/lib/barcode-lookup";
+import { candidatesFor, lookupBarcode, type Candidate, type Candidates, type ScanResult } from "@/lib/barcode-lookup";
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
 import { PHYSICAL_FORMATS, platformFor } from "@/lib/labels";
 import { getTitle } from "@/lib/queries";
@@ -18,11 +18,11 @@ export async function scanLookup(raw: string): Promise<ScanResult | { error: str
     return lookupBarcode(user, code);
 }
 
-export async function scanSearch(query: string, kind: KindHint): Promise<Candidate[]> {
+export async function scanSearch(query: string, kind: KindHint): Promise<Candidates> {
     await requireUser();
     const q = String(query ?? "").trim().slice(0, 100);
     const k: KindHint = kind === "video_game" || kind === "board_game" ? kind : "screen";
-    return q.length >= 2 ? candidatesFor(q, k === "board_game" ? "screen" : k) : [];
+    return q.length >= 2 ? candidatesFor(q, k) : { candidates: [], failed: false };
 }
 
 export type SaveScan = {

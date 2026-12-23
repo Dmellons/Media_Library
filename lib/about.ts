@@ -30,7 +30,7 @@ function score(value: number | null | undefined, votes: number | null | undefine
 }
 
 /** Drops everything that is undefined or an empty list, text or object. */
-function compact<T extends object>(value: T): T {
+export function compact<T extends object>(value: T): T {
     return Object.fromEntries(
         Object.entries(value).filter(([, v]) => {
             if (v === undefined || v === null || v === "") return false;

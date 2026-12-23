@@ -1,21 +1,59 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addCopy, removeCopy, removeEntry, requestOnPlex, saveReview, setProgress, setRating, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
+import { addCopy, removeCopy, removeEntry, removePlay, requestOnPlex, saveReview, setProgress, setRating, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
 import { AboutFacts, CastRow, RottenTomatoes, Screenshots, SeasonList, Trailers } from "@/components/about";
+import { PoweredByBgg } from "@/components/bgg";
+import { PlayForm } from "@/components/play-log";
 import { Poster } from "@/components/poster";
 import { Sheet } from "@/components/sheet";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, SectionTitle, ServiceBadges, Tag } from "@/components/ui";
+import type { PlayParticipant } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
-import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, metaLine } from "@/lib/labels";
+import { andList, weightOf, winners } from "@/lib/game-night";
+import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, metaLine, runtimeLabel } from "@/lib/labels";
 import { showProgress } from "@/lib/progress";
-import { firstName, getHousehold, getTitle, hasPsPlus, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
+import { firstName, getHousehold, getTitle, hasPsPlus, playsOf, recentGuests, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
 
 export async function generateMetadata({ params }: PageProps<"/title/[id]">): Promise<Metadata> {
   const title = await getTitle((await params).id);
   return { title: title?.name ?? "Not found" };
+}
+
+const PLAYS_SHOWN = 5;
+
+function PlayRow({ play, nameOf }: { play: Awaited<ReturnType<typeof playsOf>>[number]; nameOf: (p: PlayParticipant) => string }) {
+  const day = dateLabel(play.playedAt.toISOString())!;
+  return (
+    <li className="flex items-start gap-3 py-2">
+      <div className="min-w-0 flex-1 py-1">
+        <div className="font-medium">
+          {day}
+          {play.durationMinutes && <span className="text-[13px] font-normal text-muted"> · {runtimeLabel(play.durationMinutes)}</span>}
+        </div>
+        {play.players.length > 0 && (
+          <div className="text-[13px] text-ink-soft">
+            {play.players.map((p, i) => (
+              <span key={i}>
+                {i > 0 && ", "}
+                {nameOf(p)}
+                {p.won && <span className="font-semibold text-accent"> (won)</span>}
+              </span>
+            ))}
+          </div>
+        )}
+        {play.notes && <div className="text-[13px] break-words text-muted">{play.notes}</div>}
+      </div>
+      <form action={removePlay}>
+        <input type="hidden" name="playId" value={play.id} />
+        <Submit aria-label={`Remove the play on ${day}`} className="min-h-11 px-2 text-[13px] text-muted underline">
+          Remove
+        </Submit>
+      </form>
+    </li>
+  );
 }
 
 export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
@@ -25,24 +63,31 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   // Bring in anything the source has changed since yesterday before showing it.
   if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
 
-  const [{ entry, others, where, request }, household, seasons, psPlus] = await Promise.all([
+  const [{ entry, others, where, request }, household, seasons, psPlus, plays, guests] = await Promise.all([
     titlePage(user, title.id),
     getHousehold(user.householdId),
     title.kind === "tv" ? titleSeasons(title.id) : [],
     title.kind === "video_game" && hasPsPlus(user),
+    title.kind === "board_game" ? playsOf(user, title.id) : [],
+    title.kind === "board_game" ? recentGuests(user) : [],
   ]);
   const about = title.about ?? {};
   const services = subscriptionServices(where);
   const paid = [...new Map(where.services.filter((s) => s.type === "rent" || s.type === "buy").map((s) => [s.name, s])).values()];
-  const isGame = title.kind === "video_game" || title.kind === "board_game";
+  const isBoard = title.kind === "board_game";
+  const isGame = title.kind === "video_game" || isBoard;
   const progress = title.kind === "tv" && entry ? showProgress(entry, title.details.seasonEpisodes) : null;
   const tracking = title.kind === "tv" && (entry?.status === "in_progress" || entry?.status === "paused");
   const next = tracking ? progress?.next : null;
   const nextEpisode = next && (await seasonWithEpisodes(title, next.season))?.episodes.find((e) => e.number === next.episode);
-  const makers = title.kind === "video_game" ? about.developers : (about.crew?.[0]?.names ?? about.networks);
+  const makers = title.kind === "video_game" ? about.developers : isBoard ? about.designers : (about.crew?.[0]?.names ?? about.networks);
+  const { bestWith, complexity } = title.details;
+  const members = household.members.map((m) => ({ id: m.id, name: firstName(m.name) }));
+  const playerName = (p: PlayParticipant) => p.guestName ?? members.find((m) => m.id === p.userId)?.name ?? "Someone";
+  const wins = winners(plays, playerName);
   const hidden = <input type="hidden" name="titleId" value={title.id} />;
 
-  const included = title.kind !== "board_game" && (
+  const included = !isBoard && (
     <div key="included" className="flex flex-col gap-1.5">
       <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</h3>
       {services.length ? (
@@ -136,7 +181,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   return (
     <article className="flex flex-col gap-7">
       <header className="flex gap-4 md:gap-7">
-        <Poster name={title.name} url={title.posterUrl} sizes="(min-width: 768px) 200px, 112px" className="w-28 self-start rounded-[10px] md:w-[200px]" showName priority />
+        <Poster name={title.name} url={title.posterUrl} fullUrl={title.details.imageUrl} square={isBoard && Boolean(title.posterUrl)} sizes="(min-width: 768px) 200px, 112px" className="w-28 self-start rounded-[10px] md:w-[200px]" showName priority />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
           <h1 className="font-display text-2xl leading-tight font-bold md:text-[40px]">{title.name}</h1>
           <p className="text-muted">
@@ -152,10 +197,15 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
           {title.kind === "video_game" && title.details.platforms?.length ? (
             <p className="text-[13px] text-muted">{title.details.platforms.slice(0, 6).join(", ")}</p>
           ) : null}
+          {isBoard && (bestWith?.length || complexity) ? (
+            <p className="text-[13px] text-ink-soft">
+              {[bestWith?.length && `Best with ${andList(bestWith)}`, complexity && `${{ light: "Light", medium: "Medium", heavy: "Heavy" }[weightOf(complexity)!]} (${complexity} / 5)`].filter(Boolean).join(" · ")}
+            </p>
+          ) : null}
           {makers?.length ? <p className="text-[13px] text-muted">{makers.slice(0, 2).join(", ")}</p> : null}
           {typeof about.rottenTomatoes === "number" && <RottenTomatoes score={about.rottenTomatoes} name={title.name} />}
           {about.tagline && <p className="mt-2 hidden text-ink-soft italic md:block">{about.tagline}</p>}
-          {title.overview && <p className="mt-2 hidden max-w-prose text-ink-soft md:block">{title.overview}</p>}
+          {title.overview && <p className="mt-2 hidden max-w-prose whitespace-pre-line text-ink-soft md:block">{title.overview}</p>}
         </div>
       </header>
 
@@ -282,6 +332,40 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </section>
       )}
 
+      {isBoard && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>Plays</SectionTitle>
+          <div className={`${CARD} flex flex-col gap-3 p-4`}>
+            <p className="text-ink-soft">
+              {plays.length === 0
+                ? "Not played yet."
+                : `Played ${plays.length} ${plays.length === 1 ? "time" : "times"}.${wins.length ? ` Wins: ${wins.map((w) => `${w.name} ${w.wins}`).join(", ")}.` : ""}`}
+            </p>
+            {/* The key empties the form once a play has been saved. */}
+            <Sheet key={plays.length} label="Log a play" title={`Log a play of ${title.name}`} buttonClassName={`${BUTTON_PRIMARY} self-start`}>
+              <PlayForm titleId={title.id} members={members} guests={guests} today={new Date().toLocaleDateString("en-CA")} />
+            </Sheet>
+            {plays.length > 0 && (
+              <ul className="divide-y divide-line border-t border-line">
+                {plays.slice(0, PLAYS_SHOWN).map((p) => (
+                  <PlayRow key={p.id} play={p} nameOf={playerName} />
+                ))}
+              </ul>
+            )}
+            {plays.length > PLAYS_SHOWN && (
+              <details>
+                <summary className="inline-flex min-h-11 cursor-pointer items-center text-[13px] text-muted underline">Show the other {plays.length - PLAYS_SHOWN}</summary>
+                <ul className="divide-y divide-line">
+                  {plays.slice(PLAYS_SHOWN).map((p) => (
+                    <PlayRow key={p.id} play={p} nameOf={playerName} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        </section>
+      )}
+
       {!isGame && whereSection}
 
       {(title.overview || about.storyline) && (
@@ -289,7 +373,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         <section className={`flex flex-col gap-3 ${about.storyline ? "" : "md:hidden"}`}>
           <SectionTitle>About</SectionTitle>
           {about.tagline && <p className="text-ink-soft italic md:hidden">{about.tagline}</p>}
-          {title.overview && <p className="text-ink-soft md:hidden">{title.overview}</p>}
+          {title.overview && <p className="whitespace-pre-line text-ink-soft md:hidden">{title.overview}</p>}
           {about.storyline && (
             <details className={`${CARD} max-w-prose px-4`}>
               <summary className="min-h-12 cursor-pointer py-3 font-medium">Storyline (may contain spoilers)</summary>
@@ -304,6 +388,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
       {seasons.length > 0 && <SeasonList titleId={title.id} seasons={seasons} position={entry} />}
       {about.cast && <CastRow cast={about.cast} />}
       <AboutFacts title={title} region={household.region} />
+      {isBoard && title.refreshedAt && <PoweredByBgg href={`https://boardgamegeek.com/boardgame/${title.sourceId}`} />}
 
       {others.length > 0 && (
         <section className="flex flex-col gap-3">

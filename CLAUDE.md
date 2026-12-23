@@ -115,11 +115,20 @@ Done:
   tabs (`lib/parent.ts`) and a menu behind the avatar for scan, import, settings
   and Plex. No migration. Tested in an emulated iPhone, not yet on a real one.
 
+- Board games (`lib/bgg.ts`, `lib/bgg-parse.ts`): search on Discover, title pages,
+  barcode matches (also later, for copies saved with just a name, at
+  `/shelf/match/[copyId]`), a play log on the title page, and Game night
+  (`/shelf/game-night`, `lib/game-night.ts`). Needs `BGG_API_TOKEN`; no migration.
+  BoardGameGeek asks for few requests: they go one at a time and saved games are
+  read weekly. Its logo (`components/bgg.tsx`) must stay wherever its data shows.
+  `npm run bgg:check` says whether the token works. The token and
+  the reading of real answers were checked on web1 on 22 December 2026; the
+  screens were tested only against the stand-in (`BGG_BASE_URL`).
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.
 - PS Plus has no official catalogue feed; the source is undecided (see `docs/plan.md`).
 - Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
   invite-only). David has not said which he wants.
-- `BGG_API_TOKEN` is empty; David has a BoardGameGeek account but no token yet.
 - A security policy header (CSP) like Watchlist's has not been added here.

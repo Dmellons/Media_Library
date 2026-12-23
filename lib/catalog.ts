@@ -1,5 +1,5 @@
 // lib/catalog.ts — keeps title rows and their availability in step with the
-// sources (TMDB, IGDB, the Game Pass catalogue).
+// sources (TMDB, IGDB, BoardGameGeek, the Game Pass catalogue).
 //
 // Titles are created the first time anyone adds them, refreshed when a title
 // page is opened with stale data, and refreshed in bulk by the daily job
@@ -10,6 +10,8 @@ import "server-only";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
+import { BGG_BATCH, bggConfigured, boardGame, boardGamesByIds } from "./bgg";
+import type { BoardGame } from "./bgg-parse";
 import { isComplete, type SeasonSummary } from "./about";
 import { gameDetails, type GameDetails } from "./igdb";
 import type { Kind } from "./labels";
@@ -17,7 +19,7 @@ import { rottenTomatoes } from "./omdb";
 import { runPlexSync } from "./plex-sync";
 import { tmdbDetails, tmdbEpisodes, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
 
-export type TitleKey = { kind: "movie" | "tv" | "video_game"; source: "tmdb" | "igdb"; sourceId: string };
+export type TitleKey = { kind: Kind; source: "tmdb" | "igdb" | "bgg"; sourceId: string };
 
 type AvailabilityType = (typeof schema.availabilityType.enumValues)[number];
 type ProviderSource = (typeof schema.providerSource.enumValues)[number];
@@ -25,11 +27,14 @@ type Wanted = { region: string; providerId: string; type: AvailabilityType };
 
 /** A title's data is re-read when it is older than this. */
 export const STALE_HOURS = 24;
+/** A board game hardly changes, and BoardGameGeek asks for few requests. */
+const BOARD_GAME_STALE_HOURS = 7 * 24;
 
 export function parseTitleKey(kind: unknown, source: unknown, sourceId: unknown): TitleKey | null {
     if (typeof sourceId !== "string" || !/^\d{1,12}$/.test(sourceId)) return null;
     if (source === "tmdb" && (kind === "movie" || kind === "tv")) return { kind, source, sourceId };
     if (source === "igdb" && kind === "video_game") return { kind, source, sourceId };
+    if (source === "bgg" && kind === "board_game") return { kind, source, sourceId };
     return null;
 }
 
@@ -210,6 +215,14 @@ async function syncSeasons(titleId: string, seasons: SeasonSummary[]): Promise<v
     });
 }
 
+/** Writes what BoardGameGeek says about a game to its title row. */
+async function saveBoardGame(titleId: string, { posterUrl, ...game }: BoardGame): Promise<void> {
+    await db
+        .update(schema.titles)
+        .set({ ...game, ...(posterUrl && { posterUrl }), refreshedAt: new Date() })
+        .where(eq(schema.titles.id, titleId));
+}
+
 /** Re-reads a title from its source and brings its availability up to date. */
 export async function refreshTitle(titleId: string): Promise<void> {
     const [title] = await db.select().from(schema.titles).where(eq(schema.titles.id, titleId)).limit(1);
@@ -261,11 +274,13 @@ export async function refreshTitle(titleId: string): Promise<void> {
                 .where(eq(schema.titles.id, titleId));
         }
         await syncGamePassFor(titleId, g?.name ?? title.name, regions, firstRead);
+    } else if (title.source === "bgg") {
+        const game = await boardGame(title.sourceId);
+        if (game) await saveBoardGame(titleId, game);
     }
-    // Board games (BoardGameGeek) are not wired up yet.
 }
 
-const isStale = (readAt: Date | null) => !readAt || Date.now() - readAt.getTime() >= STALE_HOURS * 60 * 60 * 1000;
+const isStale = (readAt: Date | null, hours = STALE_HOURS) => !readAt || Date.now() - readAt.getTime() >= hours * 60 * 60 * 1000;
 
 /**
  * Refreshes a title if its data is old, without ever failing the page that
@@ -274,7 +289,8 @@ const isStale = (readAt: Date | null) => !readAt || Date.now() - readAt.getTime(
  */
 export async function refreshIfStale(title: { id: string; kind: Kind; refreshedAt: Date | null; about: schema.TitleAbout | null }): Promise<boolean> {
     const onScreen = title.kind === "movie" || title.kind === "tv";
-    if (isComplete(title.about, onScreen, Boolean(process.env.OMDB_API_KEY)) && !isStale(title.refreshedAt)) return false;
+    if (isComplete(title.about, onScreen, Boolean(process.env.OMDB_API_KEY)) && !isStale(title.refreshedAt, title.kind === "board_game" ? BOARD_GAME_STALE_HOURS : STALE_HOURS)) return false;
+    if (title.kind === "board_game" && !bggConfigured()) return false;
     try {
         await refreshTitle(title.id);
         return true;
@@ -358,8 +374,40 @@ export type RefreshReport = {
     titlesFailed: number;
     gamePass: { checked: number; added: number; removed: number } | "unavailable";
     providersListed: number | "unavailable";
+    boardGamesRefreshed: number | "unavailable";
     plex: Awaited<ReturnType<typeof runPlexSync>>;
 };
+
+/**
+ * Re-reads the board games somebody tracks or owns that are a week old, 20 to
+ * a request. BoardGameGeek suggests five seconds between requests.
+ */
+async function refreshBoardGames(limit: number): Promise<number> {
+    const due = await db
+        .select({ id: schema.titles.id, sourceId: schema.titles.sourceId })
+        .from(schema.titles)
+        .where(and(
+            eq(schema.titles.source, "bgg"),
+            sql`(${schema.titles.refreshedAt} is null or ${schema.titles.refreshedAt} < now() - make_interval(hours => ${BOARD_GAME_STALE_HOURS - 4}))`,
+            sql`(exists (select 1 from ${schema.entries} where ${schema.entries.titleId} = ${schema.titles.id})
+              or exists (select 1 from ${schema.copies} where ${schema.copies.titleId} = ${schema.titles.id}))`,
+        ))
+        .orderBy(sql`${schema.titles.refreshedAt} asc nulls first`)
+        .limit(limit);
+    let refreshed = 0;
+    for (let i = 0; i < due.length; i += BGG_BATCH) {
+        if (i) await new Promise((resolve) => setTimeout(resolve, 5000));
+        const batch = due.slice(i, i + BGG_BATCH);
+        const games = new Map((await boardGamesByIds(batch.map((t) => t.sourceId))).map((g) => [g.sourceId, g]));
+        for (const { id, sourceId } of batch) {
+            const game = games.get(sourceId);
+            if (!game) continue;
+            await saveBoardGame(id, game);
+            refreshed++;
+        }
+    }
+    return refreshed;
+}
 
 /**
  * Syncs Plex, then refreshes the titles somebody tracks or owns, the ones only
@@ -367,7 +415,7 @@ export type RefreshReport = {
  */
 export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
     const regions = await householdRegions();
-    const report: RefreshReport = { titlesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", plex: await runPlexSync() };
+    const report: RefreshReport = { titlesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", boardGamesRefreshed: "unavailable", plex: await runPlexSync() };
 
     try {
         let listed = 0;
@@ -423,6 +471,14 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
             totals.removed += result.removed;
         }
         report.gamePass = totals;
+    }
+
+    if (bggConfigured()) {
+        try {
+            report.boardGamesRefreshed = await refreshBoardGames(200);
+        } catch (error) {
+            console.error("Could not refresh board games:", error);
+        }
     }
 
     return report;

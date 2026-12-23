@@ -5,7 +5,7 @@
 // lib/barcode.ts, give it a line in TYPES here, a line in FORMATS if its format
 // is not the only one it comes in, and teach candidatesFor in
 // lib/barcode-lookup.ts to search for it. The prompt is built from TYPES.
-import { readConsole, type Format, type KindHint } from "./barcode";
+import { isPublisher, readConsole, type Format, type KindHint } from "./barcode";
 import { platformFor, type Kind } from "./labels";
 
 type CoverType = {
@@ -85,6 +85,8 @@ export function parseCover(answer: string): CoverReading | "nothing" | null {
         format = FORMATS.find(([re, , hint]) => hint === type.hint && re.test(words("format", 60)))?.[1] ?? format;
     }
 
+    // The model takes a publisher's name on a box for an edition, even when told not to.
+    const edition = words("edition", 200);
     const year = Number(item.year);
     return {
         title,
@@ -93,7 +95,7 @@ export function parseCover(answer: string): CoverReading | "nothing" | null {
         format,
         platform,
         year: Number.isInteger(year) && year > 1870 && year < 2200 ? year : null,
-        edition: words("edition", 200),
+        edition: isPublisher(edition) ? "" : edition,
     };
 }
 

@@ -28,6 +28,13 @@ test("a board game has one format", () => {
     assert.equal(read({ title: "Wingspan", type: "board game" }).format, "board_game");
 });
 
+test("a publisher is not an edition", () => {
+    const edition = (text: string) => read({ title: "Ticket to Ride", type: "board_game", edition: text }).edition;
+    assert.equal(edition("Days of Wonder"), "");
+    assert.equal(edition("Days of Wonder"), "");
+    assert.equal(edition("15th Anniversary"), "15th Anniversary");
+});
+
 test("an unknown type is a game when it names a console, otherwise a film", () => {
     assert.equal(read({ title: "Hades", type: "game", platform: "PS5" }).kind, "video_game");
     assert.equal(read({ title: "Moon", type: "disc" }).kind, "movie");

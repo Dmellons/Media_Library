@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
-import { normalizeBarcode, type KindHint } from "@/lib/barcode";
+import { isOneProduct, normalizeBarcode, type KindHint } from "@/lib/barcode";
 import { candidatesFor, lookupBarcode, withOwned, type Candidate, type Candidates, type ScanResult } from "@/lib/barcode-lookup";
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
 import { COVER_MAX_BYTES, lookupCover } from "@/lib/cover-lookup";
@@ -43,7 +43,7 @@ export async function coverLookup(form: FormData): Promise<ScanResult | { error:
 export async function scanSearch(query: string, kind: KindHint): Promise<Candidates> {
     const user = await requireUser();
     const q = String(query ?? "").trim().slice(0, 100);
-    const k: KindHint = kind === "video_game" || kind === "board_game" ? kind : "screen";
+    const k: KindHint = (["video_game", "board_game", "book", "comic"] as const).find((known) => known === kind) ?? "screen";
     if (q.length < 2) return { candidates: [], failed: false };
     const found = await candidatesFor(q, k);
     return { ...found, candidates: await withOwned(user.householdId, found.candidates) };
@@ -77,7 +77,9 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
         titleId = title.id;
         name = title.name;
     } else if (input.candidate) {
-        const key = parseTitleKey(input.candidate.kind, input.candidate.source, input.candidate.sourceId);
+        // Open Library cannot always tell a graphic novel from a book. The person holding it can.
+        const isComic = input.candidate.source === "openlibrary" && format === "graphic_novel";
+        const key = parseTitleKey(isComic ? "comic" : input.candidate.kind, input.candidate.source, input.candidate.sourceId);
         if (!key) return { error: "That match could not be used." };
         name = String(input.candidate.name ?? "").slice(0, 300) || "Untitled";
         titleId = await ensureTitle(key, name);
@@ -85,6 +87,7 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
         return { error: "Give it a name so you can find it on the shelf." };
     }
 
+    const remember = code !== null && isOneProduct(code, format);
     await db.transaction(async (tx) => {
         await tx.insert(schema.copies).values({
             householdId: user.householdId,
@@ -94,12 +97,12 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
             medium: PHYSICAL_FORMATS.has(format) ? "physical" : "digital",
             platform: platformFor(format, input.platform),
             edition: String(input.edition ?? "").trim().slice(0, 200) || null,
-            barcode: code,
+            barcode: remember ? code : null,
             addedBy: user.id,
         });
         // Owning something puts it in the library, with no status until there is a plan for it.
         if (titleId) await tx.insert(schema.entries).values({ userId: user.id, titleId }).onConflictDoNothing();
-        if (!code) return;
+        if (!code || !remember) return;
         await tx.insert(schema.barcodes).values({ code, format }).onConflictDoUpdate({ target: schema.barcodes.code, set: { format } });
         if (titleId) {
             await tx

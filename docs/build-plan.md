@@ -91,7 +91,17 @@ Decisions made while building, easy to change:
    It answers in the format of Watchlist's read API, so Jarvis needs only a new
    address and token. Still to do: a security policy header, then cut over.
 
+8. **Books and comics: built** (`lib/openlibrary.ts`, `lib/metron.ts`). They are on
+   Discover, the Shelf, the Library and title pages like everything else, and
+   scan by barcode or cover. An ISBN is looked up at Open Library. A comic's
+   barcode names only the series; the five small digits beside it name the issue,
+   so the scanner reads those itself (`lib/barcode-extra.ts`) and asks for them
+   when it cannot. Still to do: progress by page, a series as one group, and
+   books in the suggestions.
+
 ## Waiting on David
+
+- `METRON_API_TOKEN` in `.env` for single comics (a free account at metron.cloud, then a token on its account page). Books and graphic novels work without it.
 
 - `AI_SERVER_URL` in `.env` for "Ask for something" (Watchlist fell back to a built-in address; this app has none, and hides the box without it).
 - `OMDB_API_KEY` in `.env` for Rotten Tomatoes scores (free, 1,000 reads a day: omdbapi.com/apikey.aspx).

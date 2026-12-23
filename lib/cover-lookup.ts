@@ -6,7 +6,8 @@ import "server-only";
 import { askModel, CannotSeeError } from "./ai";
 import type { CurrentUser } from "./auth";
 import { candidatesFor, withOwned, type Candidates, type ScanResult } from "./barcode-lookup";
-import { clearMatch, COVER_PROMPT, coverQueries, parseCover } from "./cover";
+import { clearMatch, COVER_PROMPT, coverName, coverQueries, parseCover } from "./cover";
+import { metronConfigured } from "./metron";
 
 /** The largest photo taken. The scan screen shrinks its photos well below this. */
 export const COVER_MAX_BYTES = 1_000_000;
@@ -31,7 +32,7 @@ export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: 
     }
 
     let search: Candidates = { candidates: [], failed: false };
-    for (const query of coverQueries(reading.title)) {
+    for (const query of coverQueries(reading)) {
         search = await candidatesFor(query, reading.hint);
         if (search.candidates.length || search.failed) break;
     }
@@ -40,17 +41,18 @@ export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: 
     return {
         from: "cover",
         code: null,
-        rawTitle: reading.title,
+        rawTitle: coverName(reading),
         lookupFailed: false,
         kind: reading.hint,
         format: reading.format,
         platform: reading.platform,
         edition: reading.edition,
-        query: reading.title,
+        query: reading.author ? `${reading.title} ${reading.author}` : coverName(reading),
         confirmed: [],
         candidates: match ? [match, ...candidates.filter((c) => c !== match)] : candidates,
         clear: match !== null,
         searchFailed: search.failed,
+        comic: reading.format === "comic_issue" && !metronConfigured() ? "needs_metron" : null,
         alreadyOwned: [],
     };
 }

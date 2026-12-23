@@ -1,5 +1,5 @@
 // lib/catalog.ts — keeps title rows and their availability in step with the
-// sources (TMDB, IGDB, BoardGameGeek, the Game Pass catalogue).
+// sources (TMDB, IGDB, BoardGameGeek, Open Library, Metron, the Game Pass catalogue).
 //
 // Titles are created the first time anyone adds them, refreshed when a title
 // page is opened with stale data, and refreshed in bulk by the daily job
@@ -14,12 +14,14 @@ import { BGG_BATCH, bggConfigured, boardGame, boardGamesByIds } from "./bgg";
 import type { BoardGame } from "./bgg-parse";
 import { isComplete, type SeasonSummary } from "./about";
 import { gameDetails, type GameDetails } from "./igdb";
-import type { Kind } from "./labels";
+import { isReading, type Kind, type Source } from "./labels";
+import { issueDetails, metronConfigured } from "./metron";
 import { rottenTomatoes } from "./omdb";
+import { bookDetails } from "./openlibrary";
 import { runPlexSync } from "./plex-sync";
 import { tmdbDetails, tmdbEpisodes, tmdbProviderList, type ProviderRef, type RegionalAvailability } from "./tmdb";
 
-export type TitleKey = { kind: Kind; source: "tmdb" | "igdb" | "bgg"; sourceId: string };
+export type TitleKey = { kind: Kind; source: Source; sourceId: string };
 
 type AvailabilityType = (typeof schema.availabilityType.enumValues)[number];
 type ProviderSource = (typeof schema.providerSource.enumValues)[number];
@@ -29,9 +31,15 @@ type Wanted = { region: string; providerId: string; type: AvailabilityType };
 export const STALE_HOURS = 24;
 /** A board game hardly changes, and BoardGameGeek asks for few requests. */
 const BOARD_GAME_STALE_HOURS = 7 * 24;
+/** Nor does a book, and its sources allow few requests too. */
+const READING_STALE_HOURS = 30 * 24;
+const staleHours = (kind: Kind) => (kind === "board_game" ? BOARD_GAME_STALE_HOURS : isReading(kind) ? READING_STALE_HOURS : STALE_HOURS);
 
 export function parseTitleKey(kind: unknown, source: unknown, sourceId: unknown): TitleKey | null {
-    if (typeof sourceId !== "string" || !/^\d{1,12}$/.test(sourceId)) return null;
+    if (typeof sourceId !== "string") return null;
+    if (source === "openlibrary") return (kind === "book" || kind === "comic") && /^OL\d{1,12}W$/.test(sourceId) ? { kind, source, sourceId } : null;
+    if (!/^\d{1,12}$/.test(sourceId)) return null;
+    if (source === "metron" && kind === "comic") return { kind, source, sourceId };
     if (source === "tmdb" && (kind === "movie" || kind === "tv")) return { kind, source, sourceId };
     if (source === "igdb" && kind === "video_game") return { kind, source, sourceId };
     if (source === "bgg" && kind === "board_game") return { kind, source, sourceId };
@@ -223,6 +231,16 @@ async function saveBoardGame(titleId: string, { posterUrl, ...game }: BoardGame)
         .where(eq(schema.titles.id, titleId));
 }
 
+type Reading = Pick<typeof schema.titles.$inferInsert, "name" | "year" | "releaseDate" | "overview" | "posterUrl" | "genres" | "details" | "about">;
+
+/** Writes what Open Library or Metron says about a book or comic to its title row. A cover or description the source has lost is kept. */
+async function saveReading(titleId: string, { name, year, releaseDate, overview, posterUrl, genres, details, about }: Reading): Promise<void> {
+    await db
+        .update(schema.titles)
+        .set({ name, year, releaseDate, genres, details, about, ...(overview && { overview }), ...(posterUrl && { posterUrl }), refreshedAt: new Date() })
+        .where(eq(schema.titles.id, titleId));
+}
+
 /** Re-reads a title from its source and brings its availability up to date. */
 export async function refreshTitle(titleId: string): Promise<void> {
     const [title] = await db.select().from(schema.titles).where(eq(schema.titles.id, titleId)).limit(1);
@@ -277,6 +295,13 @@ export async function refreshTitle(titleId: string): Promise<void> {
     } else if (title.source === "bgg") {
         const game = await boardGame(title.sourceId);
         if (game) await saveBoardGame(titleId, game);
+    } else if (title.source === "openlibrary") {
+        const book = await bookDetails(title.sourceId);
+        // The kind stays as it was saved: a person may have said it is a comic.
+        if (book) await saveReading(titleId, { ...book, releaseDate: null });
+    } else if (title.source === "metron") {
+        const issue = await issueDetails(title.sourceId);
+        if (issue) await saveReading(titleId, issue);
     }
 }
 
@@ -287,10 +312,11 @@ const isStale = (readAt: Date | null, hours = STALE_HOURS) => !readAt || Date.no
  * asked. A title saved before its page showed something it now does is read
  * again whatever its age.
  */
-export async function refreshIfStale(title: { id: string; kind: Kind; refreshedAt: Date | null; about: schema.TitleAbout | null }): Promise<boolean> {
+export async function refreshIfStale(title: { id: string; kind: Kind; source: Source; refreshedAt: Date | null; about: schema.TitleAbout | null }): Promise<boolean> {
     const onScreen = title.kind === "movie" || title.kind === "tv";
-    if (isComplete(title.about, onScreen, Boolean(process.env.OMDB_API_KEY)) && !isStale(title.refreshedAt, title.kind === "board_game" ? BOARD_GAME_STALE_HOURS : STALE_HOURS)) return false;
+    if (isComplete(title.about, onScreen, Boolean(process.env.OMDB_API_KEY)) && !isStale(title.refreshedAt, staleHours(title.kind))) return false;
     if (title.kind === "board_game" && !bggConfigured()) return false;
+    if (title.source === "metron" && !metronConfigured()) return false;
     try {
         await refreshTitle(title.id);
         return true;
@@ -323,7 +349,7 @@ export async function seasonWithEpisodes(title: { id: string; source: string; so
 /** The id of the title row for something at a source, creating and filling it if it is new. */
 export async function ensureTitle(key: TitleKey, fallbackName = "Untitled"): Promise<string> {
     const where = and(eq(schema.titles.source, key.source), eq(schema.titles.kind, key.kind), eq(schema.titles.sourceId, key.sourceId));
-    const [existing] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
+    const [existing] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, source: schema.titles.source, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
     if (existing) {
         // A title that came from Plex has only a name and year until somebody wants it.
         if (!existing.refreshedAt) await refreshIfStale(existing);
@@ -331,7 +357,7 @@ export async function ensureTitle(key: TitleKey, fallbackName = "Untitled"): Pro
     }
 
     await db.insert(schema.titles).values({ ...key, name: fallbackName }).onConflictDoNothing();
-    const [created] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
+    const [created] = await db.select({ id: schema.titles.id, kind: schema.titles.kind, source: schema.titles.source, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about }).from(schema.titles).where(where).limit(1);
     // If the source cannot be reached the row keeps the name it was added
     // under, and fills in the next time it is opened or the daily job runs.
     await refreshIfStale(created);

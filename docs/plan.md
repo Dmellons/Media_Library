@@ -66,13 +66,13 @@ Controls who can see ratings shared with friends.
 | Field | Notes |
 |-------|-------|
 | `id` | Our own id |
-| `kind` | `movie`, `tv`, `video_game`, `board_game` |
-| `source`, `source_id` | `tmdb`, `igdb` or `bgg` plus that service's id. Unique on (`source`, `kind`, `source_id`), because TMDB reuses numbers between movies and shows |
+| `kind` | `movie`, `tv`, `video_game`, `board_game`, `book`, `comic` |
+| `source`, `source_id` | `tmdb`, `igdb`, `bgg`, `openlibrary` or `metron` plus that service's id. Unique on (`source`, `kind`, `source_id`), because TMDB reuses numbers between movies and shows |
 | `name`, `year`, `release_date`, `overview` | |
 | `poster_url`, `backdrop_url` | |
-| `genres` | Names, not ids, so the three sources can share one field |
+| `genres` | Names, not ids, so the sources can share one field |
 | `runtime_minutes` | Film length, episode length, or typical play time |
-| `details` | JSON for what only one kind has: seasons and episodes, show status, platforms, player counts, complexity |
+| `details` | JSON for what only one kind has: seasons and episodes, show status, platforms, player counts, complexity, authors, pages |
 | `about` | JSON for what only the title's own page shows: cast, crew, studios, publishers, age ratings, screenshots. Kept out of `details` because lists read that for every row |
 | `refreshed_at` | When the source was last read |
 
@@ -81,7 +81,10 @@ Controls who can see ratings shared with friends.
 Seasons arrive with the show; a season's episodes are read the first time
 somebody opens it. Progress stays on the entry as the last episode watched.
 
-Adding books or music later means a new `kind` and `source`, not a new table.
+Books and comics were added this way: a new `kind` and `source`, not a new table.
+A book is one title however many editions it has. A single comic is one title per
+issue ("Saga #12"); a graphic novel or a volume of manga is a comic from Open Library.
+Music would be added the same way.
 
 ### What each person thinks
 
@@ -258,4 +261,4 @@ Each stage ends with something usable, and stages 3 to 5 can be reordered.
 - Email and password sign-in.
 - Admin analytics beyond a user list.
 - Custom lists, until there is a clear use for them (the current feature has no data).
-- Books and music. The model allows them; nothing is built.
+- Music. The model allows it; nothing is built.

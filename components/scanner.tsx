@@ -5,19 +5,23 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { IScannerControls } from "@zxing/browser";
 import { coverLookup, saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
-import type { Format, KindHint } from "@/lib/barcode";
+import { isIsbn, kindOfFormat, normalizeBarcode, sameBox, type Format, type KindHint } from "@/lib/barcode";
+import { readExtraDigits } from "@/lib/barcode-extra";
 import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
 import { PoweredByBgg } from "./bgg";
 import { Poster } from "./poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD } from "./ui";
 
-const FORMATS: Format[] = ["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game"];
+const FORMATS: Format[] = ["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game", "hardcover", "paperback", "graphic_novel", "comic_issue", "audiobook"];
 
 type Choice = { type: "title"; candidate: Candidate } | { type: "none" } | null;
 /** What to search for: the format the person picked says more than the lookup did. */
-const kindFor = (format: Format | null, looked: KindHint): KindHint =>
-  format === "board_game" ? "board_game" : format === "game_disc" || format === "game_cartridge" ? "video_game" : format ? "screen" : looked;
+const kindFor = (format: Format | null, looked: KindHint): KindHint => (format ? kindOfFormat(format) : looked);
+/** How long to keep looking for the five small digits beside a barcode, which a comic has and a camera often misses at first. */
+const EXTRA_DIGITS_MS = 700;
+/** The place a search of each kind is made, for saying that it could not be reached. */
+const SEARCHED_AT: Partial<Record<KindHint, string>> = { board_game: "BoardGameGeek", book: "Open Library", comic: "The comic search" };
 const justDone = (code: string) => ({ code, at: Date.now() });
 const keyOf = (c: Candidate) => `${c.source}:${c.kind}:${c.sourceId}`;
 
@@ -42,6 +46,19 @@ async function toPhoto(source: CanvasImageSource, width: number, height: number)
   return null;
 }
 
+/** The five small digits beside a barcode just read from the video, or "" when there are none to be seen. */
+function besideBarcode(video: HTMLVideoElement | null, points: { getX(): number; getY(): number }[]): string {
+  if (!video?.videoWidth || points.length < 2) return "";
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return "";
+  context.drawImage(video, 0, 0);
+  const [first, last] = points.map((p) => ({ x: p.getX(), y: p.getY() }));
+  return readExtraDigits(context.getImageData(0, 0, canvas.width, canvas.height), first, last) ?? "";
+}
+
 /** `onCode` returns false to say "ignored, keep reading". */
 function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) => boolean; onPhoto: (photo: Blob | null) => void }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -57,15 +74,24 @@ function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) 
         return;
       }
       const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+      // Stopping a reader empties the video, which by now may belong to the next one.
+      if (cancelled) return;
       const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]]]);
-      const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 });
+      const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150, delayBetweenScanSuccess: 100 });
+      let bare: { code: string; since: number } | null = null;
       try {
         const c = await reader.decodeFromConstraints(
           { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 } } },
           video.current!,
           (result) => {
             if (!result || sent.current) return;
-            if (!onCode(result.getText())) return;
+            const main = result.getText();
+            const extra = isIsbn(main) ? "" : besideBarcode(video.current, result.getResultPoints());
+            if (!extra && !isIsbn(main)) {
+              if (bare?.code !== main) bare = { code: main, since: Date.now() };
+              if (Date.now() - bare.since < EXTRA_DIGITS_MS) return;
+            }
+            if (!onCode(main + extra)) return;
             sent.current = true;
             navigator.vibrate?.(60);
           },
@@ -112,6 +138,40 @@ function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) 
         </button>
       )}
     </div>
+  );
+}
+
+/** Asks for the part of a comic's barcode that says which issue it is. */
+function ExtraDigits({ code, pending, onCode }: { code: string; pending: boolean; onCode: (code: string) => void }) {
+  const [digits, setDigits] = useState("");
+  const whole = /^\d{5}$/.test(digits) ? normalizeBarcode(code + digits) : null;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (whole) onCode(whole);
+      }}
+      className="flex flex-col gap-2"
+    >
+      <label htmlFor="extra-digits" className="text-sm">
+        This barcode is the same for every issue of the series. To find this one, type the five small digits beside it.
+      </label>
+      <div className="flex gap-2">
+        <input
+          id="extra-digits"
+          value={digits}
+          onChange={(e) => setDigits(e.target.value.replace(/\D/g, "").slice(0, 5))}
+          inputMode="numeric"
+          autoComplete="off"
+          enterKeyHint="search"
+          placeholder="01211"
+          className={FIELD}
+        />
+        <button disabled={pending || !whole} className={`${BUTTON_QUIET} shrink-0 disabled:opacity-50`}>
+          Find it
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -173,7 +233,7 @@ export function Scanner({ covers }: { covers: boolean }) {
     (code: string) => {
       if (reading.current === "cover") return false;
       const last = finished.current;
-      if (last && Date.now() - last.at < 5000 && (code === last.code || code.padStart(13, "0") === last.code)) return false;
+      if (last && Date.now() - last.at < 5000 && sameBox(code, last.code)) return false;
       lookup(code);
       return true;
     },
@@ -283,10 +343,15 @@ export function Scanner({ covers }: { covers: boolean }) {
     setFormat(f);
     const next = kindFor(f, "screen");
     if (next === kind || result?.confirmed.length) return;
+    // Books and collected comics come from one catalogue, so what was found still stands.
+    const reading = (k: KindHint) => k === "book" || k === "comic";
+    if (reading(next) && reading(kind) && options.some((o) => o.source === "openlibrary")) return;
     setChoice(null);
     if (search.trim().length >= 2) searchFor(next);
   };
 
+  // The likely ones first, by what was scanned and not by what is picked, so that a tap moves nothing.
+  const formats = [...FORMATS].sort((a, b) => Number(kindOfFormat(b) === result?.kind) - Number(kindOfFormat(a) === result?.kind));
   const owned = (choice?.type === "title" && choice.candidate.owned?.length ? choice.candidate.owned : result?.alreadyOwned) ?? [];
 
   const options = [...(result?.confirmed ?? []), ...(searched?.candidates ?? result?.candidates ?? [])].filter(
@@ -339,7 +404,7 @@ export function Scanner({ covers }: { covers: boolean }) {
           className="flex flex-col gap-2"
         >
           <label htmlFor="code" className="text-[13px] text-muted">
-            Or type the number under the bars
+            Or type the number under the bars. For a comic, add the five small digits beside them.
           </label>
           <div className="flex gap-2">
             <input
@@ -407,6 +472,11 @@ export function Scanner({ covers }: { covers: boolean }) {
             </p>
           )}
 
+          {result.comic === "needs_metron" && (
+            <p className="text-sm text-muted">Single comics are looked up at Metron, which is not connected yet. Save it with just a name and match it later from the Shelf.</p>
+          )}
+          {result.comic === "needs_digits" && result.code && <ExtraDigits code={result.code} pending={pending} onCode={lookup} />}
+
           <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 font-semibold">Which title is this?</legend>
             {options.map((c, i) => {
@@ -424,7 +494,7 @@ export function Scanner({ covers }: { covers: boolean }) {
                   <span>
                     <span className="font-semibold">{c.name}</span>
                     <span className="text-muted">
-                      {c.year ? ` (${c.year})` : ""} · {KIND_LABELS[c.kind]}
+                      {c.year ? ` (${c.year})` : ""} · {[KIND_LABELS[c.kind], c.by].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                 </button>
@@ -433,7 +503,7 @@ export function Scanner({ covers }: { covers: boolean }) {
             {kind === "board_game" && options.some((c) => c.source === "bgg") && <PoweredByBgg />}
             {options.length === 0 && (searched ?? { failed: result.searchFailed }).failed && (
               <p role="alert" className="text-sm text-muted">
-                {kind === "board_game" ? "BoardGameGeek" : "The search"} could not be reached just now. Search again in a moment, or save it with just a name and match it later from the Shelf.
+                {SEARCHED_AT[kind] ?? "The search"} could not be reached just now. Search again in a moment, or save it with just a name and match it later from the Shelf.
               </p>
             )}
 
@@ -451,7 +521,7 @@ export function Scanner({ covers }: { covers: boolean }) {
                     searchFor(kind);
                   }
                 }}
-                placeholder="Search for it"
+                placeholder={kind === "book" ? "Title and author" : kind === "comic" ? "Series and number, such as Saga #12" : "Search for it"}
                 enterKeyHint="search"
                 className={FIELD}
               />
@@ -488,7 +558,7 @@ export function Scanner({ covers }: { covers: boolean }) {
               <p className="text-sm text-muted">Read from the photo. Check that it matches the box.</p>
             )}
             <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
-              {FORMATS.map((f) => (
+              {formats.map((f) => (
                 <button
                   key={f}
                   type="button"
@@ -527,7 +597,7 @@ export function Scanner({ covers }: { covers: boolean }) {
 
           <label className="flex flex-col gap-1 text-[13px] text-muted">
             Edition (optional)
-            <input value={edition} onChange={(e) => setEdition(e.target.value)} placeholder="Steelbook, Collector's edition…" maxLength={200} className={FIELD} />
+            <input value={edition} onChange={(e) => setEdition(e.target.value)} placeholder={kind === "book" || kind === "comic" ? "Signed, first printing, variant cover…" : "Steelbook, Collector's edition…"} maxLength={200} className={FIELD} />
           </label>
 
           <div className="flex flex-col gap-2 md:flex-row">

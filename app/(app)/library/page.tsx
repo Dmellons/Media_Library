@@ -14,6 +14,8 @@ const KINDS: [Kind | "all", string][] = [
   ["tv", "Shows"],
   ["video_game", "Video games"],
   ["board_game", "Board games"],
+  ["book", "Books"],
+  ["comic", "Comics"],
 ];
 const SORTS: [LibrarySort, string][] = [
   ["recent", "Recent"],

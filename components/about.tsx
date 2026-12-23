@@ -3,7 +3,7 @@
 import Link from "next/link";
 import type { Person, TitleAbout, TitleDetails } from "@/db/schema";
 import { andList, weightOf } from "@/lib/game-night";
-import { actorSearchUrl, dateLabel, hasAired, playTimeLabel, runtimeLabel, type Kind } from "@/lib/labels";
+import { actorSearchUrl, dateLabel, hasAired, isReading, playTimeLabel, runtimeLabel, type Kind } from "@/lib/labels";
 import { hasWatched, type Position } from "@/lib/progress";
 import { Poster } from "./poster";
 import { Trailer } from "./trailer";
@@ -153,6 +153,7 @@ function timeLine(t: NonNullable<TitleAbout["timeToBeat"]>): string {
 
 type FactsTitle = {
   kind: Kind;
+  year: number | null;
   releaseDate: string | null;
   runtimeMinutes: number | null;
   details: TitleDetails;
@@ -164,13 +165,15 @@ function facts(title: FactsTitle, region: string): [label: string, value: string
   const a = title.about ?? {};
   const list = (values?: string[], most = 6) => values?.slice(0, most).join(", ");
   const rating = a.score && `${a.score.value} / 10 from ${plural(a.score.votes, "vote")}`.replace(/\d{4,}/, (n) => Number(n).toLocaleString("en-US"));
-  const ages = a.ageRatings && (title.kind === "video_game" ? Object.entries(a.ageRatings).map(([board, r]) => `${board} ${r}`).join(", ") : a.ageRatings[region]);
+  const reading = isReading(title.kind);
+  const ages = a.ageRatings && (title.kind === "video_game" ? Object.entries(a.ageRatings).map(([board, r]) => `${board} ${r}`).join(", ") : reading ? Object.values(a.ageRatings).join(", ") : a.ageRatings[region]);
   const next = a.nextEpisode;
   const { bestWith, complexity, minAge } = title.details;
   const board = title.kind === "board_game";
 
   return [
     ...(a.crew ?? []).map(({ job, names }): [string, string] => [job, names.join(", ")]),
+    [a.authors?.length === 1 ? "Author" : "Authors", list(a.authors)],
     [a.designers?.length === 1 ? "Designer" : "Designers", list(a.designers)],
     [a.artists?.length === 1 ? "Artist" : "Artists", list(a.artists)],
     [a.developers?.length === 1 ? "Developer" : "Developers", list(a.developers)],
@@ -178,6 +181,8 @@ function facts(title: FactsTitle, region: string): [label: string, value: string
     [a.networks?.length === 1 ? "Network" : "Networks", list(a.networks)],
     [a.studios?.length === 1 ? "Studio" : "Studios", list(a.studios)],
     [title.kind === "tv" ? "First aired" : "Released", dateLabel(title.releaseDate)],
+    ["First published", title.kind === "book" && title.year ? String(title.year) : null],
+    ["Pages", title.details.pages ? String(title.details.pages) : null],
     ["Last aired", dateLabel(a.lastAired)],
     ["Next episode", next && [`Season ${next.season}, episode ${next.episode}`, next.name, dateLabel(next.airDate)].filter(Boolean).join(" · ")],
     ["Status", title.details.showStatus],
@@ -195,6 +200,9 @@ function facts(title: FactsTitle, region: string): [label: string, value: string
     ["View", list(a.perspectives)],
     ["Themes", list(a.themes)],
     ["Series", a.collection ?? list(a.series, 3)],
+    ["Stories", list(a.stories)],
+    ["Story arc", list(a.arcs, 3)],
+    ["Characters", list(a.characters, 12)],
     ["Expands", list(a.expands)],
     ["Expansions", list(a.expansions, 8)],
     ["Engine", list(a.engines, 3)],

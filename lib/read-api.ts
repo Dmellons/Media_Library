@@ -6,7 +6,7 @@
 // rename or remove one. No database access here, so the tests can import it.
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { TitleDetails } from "@/db/schema";
-import type { Kind, Status } from "./labels";
+import type { Kind, Source, Status } from "./labels";
 import { showProgress } from "./progress";
 import type { Where } from "./queries";
 
@@ -53,7 +53,9 @@ export const KINDS_BY_TYPE: Record<string, Kind[]> = {
     tv: ["tv"],
     game: ["video_game"],
     board_game: ["board_game"],
-    all: ["movie", "tv", "video_game", "board_game"],
+    book: ["book"],
+    comic: ["comic"],
+    all: ["movie", "tv", "video_game", "board_game", "book", "comic"],
 };
 
 export const flag = (value: string | null, fallback: boolean) => (value === null ? fallback : !["0", "false", "no"].includes(value.toLowerCase()));
@@ -62,7 +64,7 @@ export const flag = (value: string | null, fallback: boolean) => (value === null
 // The answer
 // ---------------------------------------------------------------------------
 
-const KIND_WORDS = { movie: "movie", tv: "tv", video_game: "game", board_game: "board_game" } as const;
+const KIND_WORDS = { movie: "movie", tv: "tv", video_game: "game", board_game: "board_game", book: "book", comic: "comic" } as const;
 
 const STATUS_WORDS = {
     queued: "want_to_watch",
@@ -79,7 +81,7 @@ export type ReadEntry = {
     id: string;
     titleId: string;
     kind: Kind;
-    source: "tmdb" | "igdb" | "bgg";
+    source: Source;
     sourceId: string;
     name: string;
     year: number | null;

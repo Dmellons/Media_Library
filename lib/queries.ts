@@ -8,7 +8,7 @@ import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql } 
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
-import { copyLabel, metaLine, STATUS_LABELS, type Kind, type Scope, type Status } from "./labels";
+import { copyLabel, metaLine, STATUS_LABELS, type Kind, type Source, type Scope, type Status } from "./labels";
 import { showProgress, type ShowProgress } from "./progress";
 import type { ReadEntry } from "./read-api";
 
@@ -71,7 +71,12 @@ export function whereLine(where: Where): string {
     const physical = where.copies.filter((c) => c.medium === "physical");
     const digital = where.copies.filter((c) => c.medium === "digital");
     if (physical.length) parts.push(`On your shelf · ${[...new Set(physical.map(copyLabel))].join(", ")}`);
-    if (digital.length) parts.push(`Owned on ${[...new Set(digital.map(copyLabel))].join(", ")}`);
+    // A game is owned on a store; an e-book is just owned.
+    const isBook = (c: CopyBadge) => c.format === "ebook" || c.format === "audiobook";
+    const stores = digital.filter((c) => !isBook(c));
+    const books = digital.filter(isBook);
+    if (stores.length) parts.push(`Owned on ${[...new Set(stores.map(copyLabel))].join(", ")}`);
+    if (books.length) parts.push(`Owned as ${[...new Set(books.map(copyLabel))].join(", ").toLowerCase()}`);
     const mine = subscriptionServices(where).filter((s) => s.mine).map((s) => s.name);
     if (mine.length) parts.push(parts.length ? `also on ${mine.join(", ")}` : mine.join(", "));
     return parts.join(" · ");
@@ -137,6 +142,9 @@ const titleColumns = {
     details: schema.titles.details,
 };
 
+/** What a search of the library looks in: a book is as often remembered by who wrote it. */
+const NAME_AND_AUTHORS = sql`(${schema.titles.name} || ' ' || coalesce(${schema.titles.details} ->> 'authors', ''))`;
+
 const scopeCondition = (scope: Scope) => (scope === "none" ? isNull(schema.entries.status) : eq(schema.entries.status, scope));
 
 export async function libraryCounts(viewer: Viewer, kind?: Kind): Promise<Record<Scope, number>> {
@@ -180,7 +188,7 @@ export async function libraryRows(
             scopeCondition(opts.scope),
             opts.kind ? eq(schema.titles.kind, opts.kind) : undefined,
             opts.favorites ? eq(schema.entries.isFavorite, true) : undefined,
-            opts.q ? ilike(schema.titles.name, `%${opts.q.replace(/[%_\\]/g, "\\$&")}%`) : undefined,
+            opts.q ? ilike(NAME_AND_AUTHORS, `%${opts.q.replace(/[%_\\]/g, "\\$&")}%`) : undefined,
         ))
         .orderBy(...order)
         .limit((opts.limit ?? LIBRARY_PAGE) + 1);
@@ -196,7 +204,7 @@ export async function findTitles(viewer: Viewer, query: string, limit = 12): Pro
     const words = findWords(query);
     if (words.length === 0) return [];
     // The database's side of findWords(): no accents or apostrophes, other punctuation as single spaces.
-    const plain = sql`regexp_replace(lower(regexp_replace(normalize(${schema.titles.name}, NFD), ${"[\u0300-\u036f'’]"}, '', 'g')), '[^[:alnum:]]+', ' ', 'g')`;
+    const plain = sql`regexp_replace(lower(regexp_replace(normalize(${NAME_AND_AUTHORS}, NFD), ${"[\u0300-\u036f'’]"}, '', 'g')), '[^[:alnum:]]+', ' ', 'g')`;
     const mineToSee = or(
         sql`${schema.entries.id} is not null`,
         exists(db.select({ one: sql`1` }).from(schema.copies).where(and(eq(schema.copies.titleId, schema.titles.id), eq(schema.copies.householdId, viewer.householdId)))),
@@ -517,7 +525,7 @@ export async function serviceChoices(viewer: Viewer) {
 // ---------------------------------------------------------------------------
 
 /** For search results: which of them already have a title row, and the viewer's status on each. */
-export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: "tmdb" | "igdb" | "bgg"; sourceId: string }[]) {
+export async function knownTitles(viewer: Viewer, keys: { kind: Kind; source: Source; sourceId: string }[]) {
     const out = new Map<string, { id: string; status: Status | null; tracked: boolean; where: Where; refreshedAt: Date | null }>();
     if (keys.length === 0) return out;
     const rows = await db

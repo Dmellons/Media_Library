@@ -131,6 +131,16 @@ Done:
   are a line in `TYPES` in `lib/cover.ts`. `npm run cover:check -- photo.jpg`
   shows what the model reads.
 
+- Books and comics: books and graphic novels from Open Library (`lib/openlibrary.ts`,
+  no key), single comics from Metron (`lib/metron.ts`, needs `METRON_API_TOKEN`).
+  Needs migration `0005_books_and_comics`: run `npm run db:migrate` before
+  restarting on this code. Open Library allows one request a second and Metron 20
+  a minute, so requests wait in line (`lib/polite.ts`). A comic's 12-digit barcode is
+  the whole series; only with its five small digits (`lib/barcode-extra.ts`) is it one
+  issue, so never remember the 12 digits alone as a title. `npm run reading:check`
+  says whether both services answer as expected. Tested against stand-ins and a
+  fake camera only: not the real services, a real phone or a real model.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

@@ -7,7 +7,8 @@ import { BUTTON_PRIMARY, CARD, Chip, ChipRow, Empty, FIELD, PageTitle, SectionTi
 import { aiConfigured } from "@/lib/ai";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { bggConfigured } from "@/lib/bgg";
-import { searchBoardShelf, searchEverything, type SearchPart } from "@/lib/search";
+import { metronConfigured } from "@/lib/metron";
+import { searchBoardShelf, searchEverything, searchReading, type SearchPart } from "@/lib/search";
 import { ASK_LENGTH } from "@/lib/taste";
 
 export const metadata: Metadata = { title: "Discover" };
@@ -17,6 +18,8 @@ const PARTS: [SearchPart | undefined, string][] = [
   ["screen", "Movies and shows"],
   ["games", "Video games"],
   ["board", "Board games"],
+  ["books", "Books"],
+  ["comics", "Comics"],
 ];
 
 /** BoardGameGeek's answer takes a few seconds, so it arrives after the rest of the page. */
@@ -45,6 +48,33 @@ async function BoardGames({ user, q, most }: { user: CurrentUser; q: string; mos
   );
 }
 
+/** Open Library allows one request a second, so books and comics arrive after the rest too. */
+async function Reading({ user, q, only }: { user: CurrentUser; q: string; only?: "books" | "comics" }) {
+  const { results, failed } = await searchReading(user, q, only ? 20 : 6, only);
+  const what = only ?? "books or comics";
+  return (
+    <>
+      {failed.map((source) => (
+        <p key={source} role="alert" className={`${CARD} border border-line-strong px-4 py-3 text-sm`}>
+          {source} could not be reached just now, so {source === "Metron" ? "single comics" : only === "comics" ? "graphic novels and collections" : "books"} are missing.
+        </p>
+      ))}
+      {results.length > 0 && (
+        <ul className="flex flex-col gap-2.5">
+          {results.map((r) => (
+            <SearchResult key={`${r.source}:${r.sourceId}`} result={r} />
+          ))}
+        </ul>
+      )}
+      {results.length === 0 && failed.length === 0 && <Empty>No {what} found for “{q}”.</Empty>}
+      <p className="text-[13px] text-muted">
+        {only === "comics" && (metronConfigured() ? "Add a number to find one issue, such as “Saga #12”. " : "Single issues appear here once Metron is connected. ")}
+        {only === "books" || !metronConfigured() ? "From Open Library." : "Single comics come from Metron, the rest from Open Library."}
+      </p>
+    </>
+  );
+}
+
 export default async function Discover({ searchParams }: PageProps<"/discover">) {
   const user = await requireUser();
   const params = await searchParams;
@@ -57,7 +87,8 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
   const board = bggConfigured();
   const parts = PARTS.filter(([part]) => part !== "board" || board);
   const only = parts.find(([part]) => part && part === one("in"))?.[0];
-  const outcome = q.length >= 2 ? (only === "board" ? { results: [], failed: [] } : await searchEverything(user, q, only)) : null;
+  const separate: SearchPart[] = ["board", "books", "comics"];
+  const outcome = q.length >= 2 ? (only && separate.includes(only) ? { results: [], failed: [] } : await searchEverything(user, q, only)) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -65,7 +96,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
 
       <form action="/discover" role="search" className="flex flex-col gap-2">
         <label htmlFor="q" className="text-[13px] text-muted">
-          {board ? "Search movies, shows, video games and board games" : "Search movies, shows and video games"}
+          {board ? "Search movies, shows, games, books and comics" : "Search movies, shows, video games, books and comics"}
         </label>
         {only && <input type="hidden" name="in" value={only} />}
         <div className="flex gap-2">
@@ -90,7 +121,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
         </p>
       ))}
 
-      {outcome && outcome.results.length === 0 && only !== "board" && outcome.failed.length === 0 && <Empty>{board && !only ? `No movies, shows or video games found for “${q}”.` : `Nothing found for “${q}”.`}</Empty>}
+      {outcome && outcome.results.length === 0 && !(only && separate.includes(only)) && outcome.failed.length === 0 && <Empty>{!only ? `No movies, shows or video games found for “${q}”.` : `Nothing found for “${q}”.`}</Empty>}
 
       {outcome && outcome.results.length > 0 && (
         <>
@@ -112,6 +143,15 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
           {/* The key brings the "searching" line back for each new search. */}
           <Suspense key={`${q}:${only}`} fallback={<p role="status" className="text-muted">Searching BoardGameGeek…</p>}>
             <BoardGames user={user} q={q} most={only ? 20 : 6} />
+          </Suspense>
+        </section>
+      )}
+
+      {outcome && (!only || only === "books" || only === "comics") && (
+        <section className="flex flex-col gap-3">
+          {!only && <SectionTitle>Books and comics</SectionTitle>}
+          <Suspense key={`${q}:${only}`} fallback={<p role="status" className="text-muted">Searching for {only ?? "books and comics"}…</p>}>
+            <Reading user={user} q={q} only={only} />
           </Suspense>
         </section>
       )}

@@ -1,13 +1,15 @@
 "use server";
-// app/scan-actions.ts — the barcode scanner's calls to the server. Unlike the
+// app/scan-actions.ts — the scan screen's calls to the server. Unlike the
 // form actions in app/actions.ts these return data to the scanner screen.
 import { eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db, schema } from "@/db";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { normalizeBarcode, type KindHint } from "@/lib/barcode";
-import { candidatesFor, lookupBarcode, type Candidate, type Candidates, type ScanResult } from "@/lib/barcode-lookup";
+import { candidatesFor, lookupBarcode, withOwned, type Candidate, type Candidates, type ScanResult } from "@/lib/barcode-lookup";
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
+import { COVER_MAX_BYTES, lookupCover } from "@/lib/cover-lookup";
 import { PHYSICAL_FORMATS, platformFor } from "@/lib/labels";
 import { getTitle } from "@/lib/queries";
 
@@ -18,15 +20,38 @@ export async function scanLookup(raw: string): Promise<ScanResult | { error: str
     return lookupBarcode(user, code);
 }
 
+// The model reads one photo at a time, so nobody may queue up several.
+const reading = new Set<string>();
+
+/** Reads a photo of a cover, sent as a JPEG under "photo". */
+export async function coverLookup(form: FormData): Promise<ScanResult | { error: string }> {
+    const user = await requireUser();
+    if (!aiConfigured()) return { error: "Reading covers is not set up here. Scan the barcode instead." };
+    const photo = form.get("photo");
+    if (!(photo instanceof Blob) || photo.size === 0 || photo.size > COVER_MAX_BYTES) return { error: "That photo could not be used. Try another." };
+    const jpeg = Buffer.from(await photo.arrayBuffer());
+    if (jpeg.readUIntBE(0, Math.min(3, jpeg.length)) !== 0xffd8ff) return { error: "That photo could not be used. Try another." };
+    if (reading.has(user.id)) return { error: "Still reading your last photo. Try again in a moment." };
+    reading.add(user.id);
+    try {
+        return await lookupCover(user, jpeg);
+    } finally {
+        reading.delete(user.id);
+    }
+}
+
 export async function scanSearch(query: string, kind: KindHint): Promise<Candidates> {
-    await requireUser();
+    const user = await requireUser();
     const q = String(query ?? "").trim().slice(0, 100);
     const k: KindHint = kind === "video_game" || kind === "board_game" ? kind : "screen";
-    return q.length >= 2 ? candidatesFor(q, k) : { candidates: [], failed: false };
+    if (q.length < 2) return { candidates: [], failed: false };
+    const found = await candidatesFor(q, k);
+    return { ...found, candidates: await withOwned(user.householdId, found.candidates) };
 }
 
 export type SaveScan = {
-    code: string;
+    /** Null for a copy added from its cover alone. */
+    code: string | null;
     format: string;
     platform?: string | null;
     edition?: string;
@@ -39,9 +64,9 @@ export type SaveScan = {
 
 export async function saveScan(input: SaveScan): Promise<{ ok: true; name: string } | { error: string }> {
     const user = await requireUser();
-    const code = normalizeBarcode(String(input.code ?? ""));
+    const code = input.code ? normalizeBarcode(String(input.code)) : null;
     const format = String(input.format ?? "") as (typeof schema.copyFormat.enumValues)[number];
-    if (!code) return { error: "That is not a barcode." };
+    if (input.code && !code) return { error: "That is not a barcode." };
     if (!schema.copyFormat.enumValues.includes(format)) return { error: "Choose a format." };
 
     let titleId: string | null = null;
@@ -72,10 +97,11 @@ export async function saveScan(input: SaveScan): Promise<{ ok: true; name: strin
             barcode: code,
             addedBy: user.id,
         });
+        // Owning something puts it in the library, with no status until there is a plan for it.
+        if (titleId) await tx.insert(schema.entries).values({ userId: user.id, titleId }).onConflictDoNothing();
+        if (!code) return;
         await tx.insert(schema.barcodes).values({ code, format }).onConflictDoUpdate({ target: schema.barcodes.code, set: { format } });
         if (titleId) {
-            // Owning something puts it in the library, with no status until there is a plan for it.
-            await tx.insert(schema.entries).values({ userId: user.id, titleId }).onConflictDoNothing();
             await tx
                 .insert(schema.barcodeTitles)
                 .values({ code, titleId })

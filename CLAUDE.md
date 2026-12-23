@@ -124,6 +124,12 @@ Done:
   `npm run bgg:check` says whether the token works. The token and
   the reading of real answers were checked on web1 on 22 December 2026; the
   screens were tested only against the stand-in (`BGG_BASE_URL`).
+- Cover photos on the scan screen (`coverLookup` in `app/scan-actions.ts`,
+  `lib/cover.ts`, `lib/cover-lookup.ts`): the AI server at `AI_SERVER_URL` reads
+  the title, then the usual search finds it. Hidden without that address. No
+  migration. The photo is never stored or sent anywhere else. New kinds of title
+  are a line in `TYPES` in `lib/cover.ts`. `npm run cover:check -- photo.jpg`
+  shows what the model reads.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

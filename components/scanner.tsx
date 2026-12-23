@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { IScannerControls } from "@zxing/browser";
 import { coverLookup, saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
-import { kindOfFormat, normalizeBarcode, isIsbn, sameBox, type Format, type KindHint } from "@/lib/barcode";
+import { isIsbn, kindOfFormat, normalizeBarcode, sameBox, type Format, type KindHint } from "@/lib/barcode";
+import { readExtraDigits } from "@/lib/barcode-extra";
 import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
 import { PoweredByBgg } from "./bgg";
@@ -45,6 +46,19 @@ async function toPhoto(source: CanvasImageSource, width: number, height: number)
   return null;
 }
 
+/** The five small digits beside a barcode just read from the video, or "" when there are none to be seen. */
+function besideBarcode(video: HTMLVideoElement | null, points: { getX(): number; getY(): number }[]): string {
+  if (!video?.videoWidth || points.length < 2) return "";
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) return "";
+  context.drawImage(video, 0, 0);
+  const [first, last] = points.map((p) => ({ x: p.getX(), y: p.getY() }));
+  return readExtraDigits(context.getImageData(0, 0, canvas.width, canvas.height), first, last) ?? "";
+}
+
 /** `onCode` returns false to say "ignored, keep reading". */
 function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) => boolean; onPhoto: (photo: Blob | null) => void }) {
   const video = useRef<HTMLVideoElement>(null);
@@ -59,9 +73,11 @@ function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) 
         setState("none");
         return;
       }
-      const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType, ResultMetadataType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+      // Stopping a reader empties the video, which by now may belong to the next one.
+      if (cancelled) return;
       const hints = new Map([[DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]]]);
-      const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150 });
+      const reader = new BrowserMultiFormatReader(hints, { delayBetweenScanAttempts: 150, delayBetweenScanSuccess: 100 });
       let bare: { code: string; since: number } | null = null;
       try {
         const c = await reader.decodeFromConstraints(
@@ -70,8 +86,7 @@ function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) 
           (result) => {
             if (!result || sent.current) return;
             const main = result.getText();
-            const beside = result.getResultMetadata()?.get(ResultMetadataType.UPC_EAN_EXTENSION);
-            const extra = typeof beside === "string" && beside.length === 5 ? beside : "";
+            const extra = isIsbn(main) ? "" : besideBarcode(video.current, result.getResultPoints());
             if (!extra && !isIsbn(main)) {
               if (bare?.code !== main) bare = { code: main, since: Date.now() };
               if (Date.now() - bare.since < EXTRA_DIGITS_MS) return;

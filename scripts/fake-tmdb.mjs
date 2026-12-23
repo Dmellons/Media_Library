@@ -175,7 +175,7 @@ const olDoc = ([id, title, author, year, subject, pages, ...editions], isbn) => 
     key: `/works/${id}`, title, author_name: [author], first_publish_year: year, subject, number_of_pages_median: pages,
     editions: { docs: [{ title, publisher: ["Example House"], format: [(editions.find(([code]) => code === isbn) ?? editions[0])[1]].filter(Boolean) }] },
 });
-const starfall = (n, year) => ({ id: 5000 + n + (year === 2020 ? 100 : 0), series: { id: 1, name: "Starfall", volume: year === 2020 ? 2 : 1, year_began: year }, number: String(n), cover_date: `${year + Math.floor(n / 10)}-0${(n % 9) + 1}-01`, image: null, upc: `${year === 2020 ? "700000000028" : "700000000011"}${String(n).padStart(3, "0")}11` });
+const starfall = (n, year) => ({ id: 5000 + n + (year === 2020 ? 100 : 0), series: { id: 1, name: "Starfall", volume: year === 2020 ? 2 : 1, year_began: year }, number: String(n), cover_date: `${year + Math.floor(n / 10)}-0${(n % 9) + 1}-01`, image: null, upc: `${year === 2020 ? "700000000023" : "700000000016"}${String(n).padStart(3, "0")}11` });
 const ISSUES = [...Array.from({ length: 12 }, (_, i) => starfall(i + 1, 2012)), starfall(1, 2020), starfall(2, 2020)];
 const issueInFull = (i) => ({
     ...i, series: { ...i.series, series_type: { name: "Ongoing Series" }, genres: [{ name: "Science Fiction" }] }, publisher: { name: "Example Comics" }, imprint: null, title: "", name: ["The Long Night"], rating: { name: "Teen" }, page: 32, store_date: i.cover_date,

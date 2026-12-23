@@ -83,7 +83,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   const tracking = title.kind === "tv" && (entry?.status === "in_progress" || entry?.status === "paused");
   const next = tracking ? progress?.next : null;
   const nextEpisode = next && (await seasonWithEpisodes(title, next.season))?.episodes.find((e) => e.number === next.episode);
-  const makers = title.kind === "video_game" ? about.developers : isBoard ? about.designers : isBook ? title.details.authors : (about.crew?.[0]?.names ?? about.networks);
+  const makers = title.kind === "video_game" ? about.developers : isBoard ? about.designers : isBook ? (title.details.authors ?? []).slice(1) : (about.crew?.[0]?.names ?? about.networks);
   const { bestWith, complexity } = title.details;
   const members = household.members.map((m) => ({ id: m.id, name: firstName(m.name) }));
   const playerName = (p: PlayParticipant) => p.guestName ?? members.find((m) => m.id === p.userId)?.name ?? "Someone";
@@ -205,7 +205,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
               {[bestWith?.length && `Best with ${andList(bestWith)}`, complexity && `${{ light: "Light", medium: "Medium", heavy: "Heavy" }[weightOf(complexity)!]} (${complexity} / 5)`].filter(Boolean).join(" · ")}
             </p>
           ) : null}
-          {makers?.length ? <p className="text-[13px] text-muted">{makers.slice(0, 2).join(", ")}</p> : null}
+          {makers?.length ? <p className="text-[13px] text-muted">{isBook && "with "}{makers.slice(0, 2).join(", ")}</p> : null}
           {typeof about.rottenTomatoes === "number" && <RottenTomatoes score={about.rottenTomatoes} name={title.name} />}
           {about.tagline && <p className="mt-2 hidden text-ink-soft italic md:block">{about.tagline}</p>}
           {title.overview && <p className="mt-2 hidden max-w-prose whitespace-pre-line text-ink-soft md:block">{title.overview}</p>}

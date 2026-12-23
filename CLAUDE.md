@@ -144,7 +144,8 @@ Done:
   this site's scripts run, and inline ones only with the page's nonce, so a page
   must render on request, never at build time. Loading anything but images from a
   new site needs a line in `lib/content-policy.ts`. No migration. Tested in
-  Chromium with stand-ins, not yet behind Cloudflare or on a real iPhone.
+  Chromium with stand-ins, not yet on the live site or a real iPhone. Cloudflare
+  adds its Web Analytics script to live pages, so the policy allows that one.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

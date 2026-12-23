@@ -82,6 +82,9 @@ export function copyChoices(kind: Kind): { value: string; label: string }[] {
     ]);
 }
 
+/** Where a photo of one of the household's copies is shown from. */
+export const photoUrl = (id: string) => `/api/photos/${id}`;
+
 /** What a copy is called: "Steam", "4K Blu-ray", "PS5 disc", "Switch cartridge". */
 export function copyLabel(copy: { format: string; platform?: string | null }): string {
     if (copy.platform) return `${copy.platform} ${copy.format === "game_cartridge" ? "cartridge" : "disc"}`;

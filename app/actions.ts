@@ -208,6 +208,15 @@ export async function removeCopy(form: FormData) {
     if (text(form, "then") === "shelf") redirect("/shelf");
 }
 
+/** Deletes a photo and keeps the copy it is of. */
+export async function removePhoto(form: FormData) {
+    const user = await requireUser();
+    const photoId = text(form, "photoId");
+    if (!/^[0-9a-f-]{36}$/i.test(photoId)) return;
+    await db.delete(schema.photos).where(and(eq(schema.photos.id, photoId), eq(schema.photos.householdId, user.householdId)));
+    refreshAll();
+}
+
 /** Says which title a copy saved with just a name is, and remembers it for the copy's barcode. */
 export async function matchCopy(form: FormData) {
     const user = await requireUser();

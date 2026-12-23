@@ -4,7 +4,7 @@
 // see: their own entries, and their household's copies, services and Plex.
 import "server-only";
 import { cache } from "react";
-import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql, type SQL } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
@@ -42,7 +42,7 @@ export type ServiceBadge = {
     /** True when the household pays for this service. */
     mine: boolean;
 };
-export type CopyBadge = { id: string; format: string; medium: "physical" | "digital"; platform: string | null; edition: string | null };
+export type CopyBadge = { id: string; format: string; medium: "physical" | "digital"; platform: string | null; edition: string | null; photoIds: string[] };
 export type Where = { services: ServiceBadge[]; copies: CopyBadge[]; onPlex: boolean };
 
 const EMPTY: Where = { services: [], copies: [], onPlex: false };
@@ -82,6 +82,19 @@ export function whereLine(where: Where): string {
     return parts.join(" · ");
 }
 
+/** The ids of the photos of each of the household's copies, oldest first. */
+async function photoIds(viewer: Viewer, which?: SQL): Promise<Map<string, string[]>> {
+    const rows = await db
+        .select({ copyId: schema.photos.copyId, id: schema.photos.id })
+        .from(schema.photos)
+        .innerJoin(schema.copies, eq(schema.copies.id, schema.photos.copyId))
+        .where(and(eq(schema.photos.householdId, viewer.householdId), which))
+        .orderBy(schema.photos.createdAt);
+    const out = new Map<string, string[]>();
+    for (const { copyId, id } of rows) out.set(copyId, [...(out.get(copyId) ?? []), id]);
+    return out;
+}
+
 export async function whereFor(viewer: Viewer, titleIds: string[]): Promise<Map<string, Where>> {
     const out = new Map<string, Where>();
     const ids = [...new Set(titleIds)];
@@ -93,7 +106,7 @@ export async function whereFor(viewer: Viewer, titleIds: string[]): Promise<Map<
         return w;
     };
 
-    const [services, copies, plex] = await Promise.all([
+    const [services, copies, photos, plex] = await Promise.all([
         db
             .select({
                 titleId: schema.availability.titleId,
@@ -116,6 +129,7 @@ export async function whereFor(viewer: Viewer, titleIds: string[]): Promise<Map<
             .from(schema.copies)
             .where(and(eq(schema.copies.householdId, viewer.householdId), inArray(schema.copies.titleId, ids)))
             .orderBy(schema.copies.addedAt),
+        photoIds(viewer, inArray(schema.copies.titleId, ids)),
         db
             .select({ titleId: schema.plexItems.titleId })
             .from(schema.plexItems)
@@ -123,7 +137,7 @@ export async function whereFor(viewer: Viewer, titleIds: string[]): Promise<Map<
     ]);
 
     for (const { titleId, ...s } of services) at(titleId).services.push(s);
-    for (const { titleId, ...c } of copies) at(titleId!).copies.push(c);
+    for (const { titleId, ...c } of copies) at(titleId!).copies.push({ ...c, photoIds: photos.get(c.id) ?? [] });
     for (const { titleId } of plex) at(titleId).onPlex = true;
     return out;
 }
@@ -393,6 +407,7 @@ export async function titlePage(viewer: Viewer, titleId: string) {
 
 export type ShelfCopy = {
     copyId: string;
+    photoIds: string[];
     format: string;
     medium: "physical" | "digital";
     platform: string | null;
@@ -409,7 +424,7 @@ export type ShelfCopy = {
 };
 
 export async function shelf(viewer: Viewer) {
-    const [copies, [{ services }], plays] = await Promise.all([
+    const [copies, photos, [{ services }], plays] = await Promise.all([
         db
             .select({
                 copyId: schema.copies.id,
@@ -432,6 +447,7 @@ export async function shelf(viewer: Viewer) {
             .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.copies.titleId), eq(schema.entries.userId, viewer.id)))
             .where(eq(schema.copies.householdId, viewer.householdId))
             .orderBy(sql`coalesce(${schema.titles.name}, ${schema.copies.label})`),
+        photoIds(viewer),
         db.select({ services: sql<number>`count(*)::int` }).from(schema.householdServices).where(eq(schema.householdServices.householdId, viewer.householdId)),
         db
             .select({ titleId: schema.plays.titleId, count: sql<number>`count(*)::int`, last: sql<Date>`max(${schema.plays.playedAt})` })
@@ -439,7 +455,7 @@ export async function shelf(viewer: Viewer) {
             .where(eq(schema.plays.householdId, viewer.householdId))
             .groupBy(schema.plays.titleId),
     ]);
-    return { copies: copies as ShelfCopy[], services, plays: new Map(plays.map((p) => [p.titleId, p])) };
+    return { copies: copies.map((c) => ({ ...c, photoIds: photos.get(c.copyId) ?? [] })) as ShelfCopy[], services, plays: new Map(plays.map((p) => [p.titleId, p])) };
 }
 
 /** One of the household's copies, matched to a title or not. */
@@ -450,7 +466,18 @@ export async function getCopy(viewer: Viewer, copyId: string) {
         .from(schema.copies)
         .where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, viewer.householdId)))
         .limit(1);
-    return copy ?? null;
+    return copy ? { ...copy, photoIds: (await photoIds(viewer, eq(schema.copies.id, copy.id))).get(copy.id) ?? [] } : null;
+}
+
+/** One of the household's photos, as a JPEG. */
+export async function getPhoto(viewer: Viewer, photoId: string): Promise<Buffer | null> {
+    if (!/^[0-9a-f-]{36}$/i.test(photoId)) return null;
+    const [photo] = await db
+        .select({ jpeg: schema.photos.jpeg })
+        .from(schema.photos)
+        .where(and(eq(schema.photos.id, photoId), eq(schema.photos.householdId, viewer.householdId)))
+        .limit(1);
+    return photo?.jpeg ?? null;
 }
 
 // ---------------------------------------------------------------------------

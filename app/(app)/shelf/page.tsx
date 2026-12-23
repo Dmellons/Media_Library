@@ -4,7 +4,7 @@ import { Poster } from "@/components/poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
-import { STATUS_LABELS, copyLabel, isReading, metaLine, playersLabel, playTimeLabel } from "@/lib/labels";
+import { STATUS_LABELS, copyLabel, isReading, metaLine, photoUrl, playersLabel, playTimeLabel } from "@/lib/labels";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Shelf" };
@@ -171,7 +171,7 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
                   : metaLine({ kind: c.kind!, year: c.year, runtimeMinutes: c.runtimeMinutes, details: c.details });
             const body = (
               <>
-                <Poster name={name} url={c.posterUrl} sizes="36px" className="w-9" />
+                <Poster name={name} url={c.posterUrl ?? (c.photoIds[0] ? photoUrl(c.photoIds[0]) : null)} sizes="36px" className="w-9" />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold">{name}</div>
                   <div className="truncate text-[13px] text-muted">{[c.edition, note].filter(Boolean).join(" · ")}</div>

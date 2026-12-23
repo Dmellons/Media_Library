@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 import {
     boolean,
+    customType,
     date,
     index,
     integer,
@@ -440,6 +441,28 @@ export const copies = pgTable(
         index("copies_title_idx").on(t.titleId),
         index("copies_barcode_idx").on(t.barcode),
     ],
+);
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+/**
+ * The household's own photos of its things, such as the cover photographed to
+ * add a copy. They live in the database so that a backup holds them and removing
+ * the copy removes them. Lists must never select `jpeg`: read it only through
+ * `/api/photos/[id]`. Another kind of thing (an instrument, say) would get a
+ * column of its own beside `copyId`, which then becomes optional.
+ */
+export const photos = pgTable(
+    "photos",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        copyId: uuid("copy_id").notNull().references(() => copies.id, { onDelete: "cascade" }),
+        jpeg: bytea("jpeg").notNull(),
+        takenBy: uuid("taken_by").references(() => users.id, { onDelete: "set null" }),
+        createdAt: createdAt(),
+    },
+    (t) => [index("photos_household_idx").on(t.householdId), index("photos_copy_idx").on(t.copyId)],
 );
 
 /** A barcode is looked up once; after someone confirms the match, later scans are instant. */

@@ -180,8 +180,8 @@ export function Scanner({ covers }: { covers: boolean }) {
   const [mode, setMode] = useState<Mode>("barcode");
   /** A barcode that was not recognised, kept while its cover is photographed so the two are saved together. */
   const [waiting, setWaiting] = useState<ScanResult | null>(null);
-  /** The photo being read or confirmed, as an address the page can show. */
-  const [photo, setPhoto] = useState<string | null>(null);
+  /** The photo being read or confirmed, with an address the page can show it at. */
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [scanning, setScanning] = useState(true);
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -254,7 +254,7 @@ export function Scanner({ covers }: { covers: boolean }) {
       return;
     }
     const mine = ++latest.current;
-    setPhoto(URL.createObjectURL(blob));
+    setPhoto({ blob, url: URL.createObjectURL(blob) });
     setScanning(false);
     setError(null);
     start(async () => {
@@ -289,7 +289,7 @@ export function Scanner({ covers }: { covers: boolean }) {
   };
 
   useEffect(() => () => {
-    if (photo) URL.revokeObjectURL(photo);
+    if (photo) URL.revokeObjectURL(photo.url);
   }, [photo]);
 
   useEffect(() => {
@@ -316,16 +316,18 @@ export function Scanner({ covers }: { covers: boolean }) {
         format,
         platform: platformFor(format, platform),
         edition,
+        photo: photo?.blob,
         ...(choice.type === "title"
           ? choice.candidate.titleId
             ? { titleId: choice.candidate.titleId }
             : { candidate: choice.candidate }
           : { label }),
-      });
+      }).catch(() => ({ error: "It could not be saved. Check the connection and try again." }));
       if ("error" in r) {
         setError(r.error);
         return;
       }
+      setError(null);
       setAdded((list) => [{ name: r.name, format: copyLabel({ format, platform: platformFor(format, platform) }) }, ...list]);
       reset();
     });
@@ -427,7 +429,7 @@ export function Scanner({ covers }: { covers: boolean }) {
       {pending && !result && (
         <div className="flex items-center gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
-          {photo && <img src={photo} alt="" className="h-28 rounded-lg" />}
+          {photo && <img src={photo.url} alt="" className="h-28 rounded-lg" />}
           <p role="status" className="text-muted">{mode === "cover" ? "Reading the cover…" : "Looking it up…"}</p>
         </div>
       )}
@@ -442,10 +444,11 @@ export function Scanner({ covers }: { covers: boolean }) {
           {result.from === "cover" && (
             <div className="flex items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
-              {photo && <img src={photo} alt="Your photo" className="h-20 rounded-md" />}
+              {photo && <img src={photo.url} alt="Your photo" className="h-20 rounded-md" />}
               <p className="text-[13px] text-muted">
                 The cover reads “{result.rawTitle}”
                 {result.code && ` · barcode ${result.code}`}
+                {photo && <span className="block">Your photo is saved with the copy.</span>}
               </p>
             </div>
           )}

@@ -46,8 +46,8 @@ Decisions made while building, easy to change:
    A photo of the cover works too, where `AI_SERVER_URL` is set to a model that
    reads images (`lib/cover.ts`, `lib/cover-lookup.ts`). The model reads the
    title, format and console, the title is searched for like any other, and the
-   person confirms. The photo goes only to the household's AI server and is not
-   kept. A barcode nobody knows offers its cover instead, and the two are saved
+   person confirms. The photo goes only to the household's AI server and is kept
+   with the copy if the scan is saved (`photos` in `db/schema.ts`). A barcode nobody knows offers its cover instead, and the two are saved
    together. Still to do: several covers in one photo.
 2. **Plex sync: built** (`lib/plex*.ts`, Settings > Plex for admins). The daily
    job or "Sync now" reads every film and show library on the server, matches

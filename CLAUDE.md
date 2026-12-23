@@ -128,9 +128,17 @@ Done:
 - Cover photos on the scan screen (`coverLookup` in `app/scan-actions.ts`,
   `lib/cover.ts`, `lib/cover-lookup.ts`): the AI server at `AI_SERVER_URL` reads
   the title, then the usual search finds it. Hidden without that address. No
-  migration. The photo is never stored or sent anywhere else. New kinds of title
+  migration. The photo is sent nowhere else, and is
+  stored only when the scan is saved (see Photos below). New kinds of title
   are a line in `TYPES` in `lib/cover.ts`. `npm run cover:check -- photo.jpg`
   shows what the model reads.
+
+- Photos of the household's own things (`photos` in `db/schema.ts`,
+  `/api/photos/[id]`, `components/copy-photo.tsx`): the cover photo is kept when
+  the scan is saved, and shows on the title page and wherever the Shelf has no
+  artwork. A barcode scan keeps none. Needs migration `0007_scan_photos`: run
+  `npm run db:migrate` before restarting on this code. Only the household can open
+  one. Other inventory (David mentioned guitars) is a possible later use, not built.
 
 - Books and comics: books and graphic novels from Open Library (`lib/openlibrary.ts`,
   no key), single comics from Metron (`lib/metron.ts`, needs `METRON_API_TOKEN`).

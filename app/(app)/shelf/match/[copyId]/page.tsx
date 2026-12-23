@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { matchCopy, removeCopy } from "@/app/actions";
 import { PoweredByBgg } from "@/components/bgg";
+import { CopyPhotos } from "@/components/copy-photo";
 import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, CARD, Empty, FIELD, PageTitle } from "@/components/ui";
@@ -27,6 +28,11 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
   return (
     <div className="flex max-w-xl flex-col gap-5">
       <PageTitle sub={`Saved as “${copy.label ?? "Unidentified"}” · ${copyLabel(copy)}`}>Which title is it?</PageTitle>
+      {copy.photoIds.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          <CopyPhotos ids={copy.photoIds} of={copy.label ?? "this copy"} className="h-40 w-28" />
+        </div>
+      )}
       <form role="search" className="flex gap-2">
         <input key={q} type="search" name="q" defaultValue={q} aria-label="Search for the title" enterKeyHint="search" className={FIELD} />
         <button className={`${BUTTON_PRIMARY} shrink-0`}>Search</button>

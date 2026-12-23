@@ -98,7 +98,8 @@ Decisions made while building, easy to change:
    ratings in the suggestions, and inviting somebody into your own household.
 7. **The read API for Jarvis: built** (`GET /api/read/watchlist`, `docs/read-api.md`).
    It answers in the format of Watchlist's read API, so Jarvis needs only a new
-   address and token. Still to do: a security policy header, then cut over.
+   address and token. The security policy header is built too (`proxy.ts`).
+   Still to do: cut over.
 
 8. **Books and comics: built** (`lib/openlibrary.ts`, `lib/metron.ts`). They are on
    Discover, the Shelf, the Library and title pages like everything else, and

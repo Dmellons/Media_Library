@@ -1,5 +1,5 @@
-// lib/search.ts — one search across TMDB and IGDB, and another of BoardGameGeek
-// (slower, so the page shows it when it arrives), with what the household
+// lib/search.ts — one search across TMDB and IGDB, and others of BoardGameGeek and
+// of Open Library and Metron (slower, so the page shows it when it arrives), with what the household
 // already has laid over the results.
 import "server-only";
 import { and, eq } from "drizzle-orm";
@@ -9,13 +9,16 @@ import { searchBoardGames } from "./bgg";
 import { gamePassProviderIds } from "./catalog";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
 import { searchGames } from "./igdb";
-import { playersLabel, playTimeLabel, type Kind, type Status } from "./labels";
+import { metronConfigured, searchIssues } from "./metron";
+import { readIssueQuery } from "./metron-parse";
+import { searchBooks } from "./openlibrary";
+import { playersLabel, playTimeLabel, type Kind, type Source, type Status } from "./labels";
 import { getHousehold, knownTitles, PLEX_SERVICE, subscriptionServices, type CopyBadge, type ServiceBadge } from "./queries";
 import { searchTmdb, tmdbAvailability } from "./tmdb";
 
 export type SearchResult = {
     kind: Kind;
-    source: "tmdb" | "igdb" | "bgg";
+    source: Source;
     sourceId: string;
     name: string;
     year: number | null;
@@ -28,14 +31,14 @@ export type SearchResult = {
     copies: CopyBadge[];
     onPlex: boolean;
     services: ServiceBadge[];
-    /** Board games only: "2–4 players · 1h 30m". */
+    /** What tells it from others: "2–4 players · 1h 30m", or a book's author. */
     note?: string;
 };
 
 export type SearchOutcome = { results: SearchResult[]; failed: ("movies and shows" | "video games")[] };
 
 /** Which part of Discover's search to make. */
-export type SearchPart = "screen" | "games" | "board";
+export type SearchPart = "screen" | "games" | "board" | "books" | "comics";
 
 const SUBSCRIPTION = new Set(["stream", "free", "ads"]);
 
@@ -141,4 +144,40 @@ export async function searchBoardShelf(user: Pick<CurrentUser, "id" | "household
             note: [g.details.isExpansion && "Expansion", playersLabel(g.details), playTimeLabel(g)].filter(Boolean).join(" · "),
         };
     });
+}
+
+export type ReadingOutcome = { results: SearchResult[]; failed: ("Open Library" | "Metron")[] };
+
+/**
+ * Books and comics matching a title, an author or a series. `only` keeps one of
+ * the two. A search of everything asks Metron only for something written like a
+ * single issue ("Saga #12"), because Metron allows 20 requests a minute.
+ */
+export async function searchReading(user: Pick<CurrentUser, "id" | "householdId">, query: string, most: number, only?: "books" | "comics"): Promise<ReadingOutcome> {
+    const failed: ReadingOutcome["failed"] = [];
+    const wantsIssues = metronConfigured() && (only === "comics" || (!only && readIssueQuery(query).certain));
+    const [books, issues] = await Promise.all([
+        searchBooks(query).catch((error) => {
+            console.error("Open Library search failed:", error);
+            failed.push("Open Library");
+            return [];
+        }),
+        (wantsIssues ? searchIssues(query) : Promise.resolve([])).catch((error) => {
+            console.error("Metron search failed:", error);
+            failed.push("Metron");
+            return [];
+        }),
+    ]);
+    const collected = books
+        .filter((b) => !only || b.kind === (only === "books" ? "book" : "comic"))
+        .map((b) => ({ kind: b.kind as Kind, source: "openlibrary" as Source, sourceId: b.sourceId, name: b.name, year: b.year, posterUrl: b.posterUrl, note: b.details.authors?.join(", ") }));
+    const singles = issues.map((i) => ({ kind: "comic" as Kind, source: "metron" as Source, sourceId: i.sourceId, name: i.name, year: i.year, posterUrl: i.posterUrl, note: i.seriesYear ? `Series from ${i.seriesYear}` : undefined }));
+    // Collections are few, so they keep a third of the places when there are single issues too.
+    const found = [...singles.slice(0, Math.max(most - collected.length, Math.ceil((most * 2) / 3))), ...collected].slice(0, most);
+    const known = await knownTitles(user, found);
+    const results = found.map((r): SearchResult => {
+        const hit = known.get(`${r.source}:${r.kind}:${r.sourceId}`);
+        return { ...r, titleId: hit?.id ?? null, tracked: hit?.tracked ?? false, status: hit?.status ?? null, copies: hit?.where.copies ?? [], onPlex: false, services: [] };
+    });
+    return { results, failed };
 }

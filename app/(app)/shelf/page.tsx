@@ -3,12 +3,16 @@ import Link from "next/link";
 import { Poster } from "@/components/poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { STATUS_LABELS, copyLabel, metaLine, playersLabel, playTimeLabel } from "@/lib/labels";
+import { STATUS_LABELS, copyLabel, isReading, metaLine, playersLabel, playTimeLabel } from "@/lib/labels";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Shelf" };
 
-type Section = "discs" | "games" | "board";
+type Section = "discs" | "games" | "board" | "reading";
+const READING_FORMATS = ["hardcover", "paperback", "ebook", "audiobook", "comic_issue", "graphic_novel"];
+const isBookCopy = (c: ShelfCopy) => isReading(c.kind) || READING_FORMATS.includes(c.format);
+/** "Saga #2" before "Saga #10", which the database's order does not do. */
+const byName = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const PLAYER_FILTERS: [string, string, (min: number, max: number) => boolean][] = [
   ["any", "Any", () => true],
   ["2", "2", (min, max) => min <= 2 && max >= 2],
@@ -35,14 +39,16 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
   const [{ copies, services, plays }, household] = await Promise.all([shelf(user), getHousehold(user.householdId)]);
 
   const groups: Record<Section, ReturnType<typeof byTitle>> = {
-    discs: byTitle(copies.filter((c) => ["bluray_4k", "bluray", "dvd"].includes(c.format) || (c.kind !== "video_game" && c.kind !== "board_game" && c.format === "digital_other"))),
+    discs: byTitle(copies.filter((c) => ["bluray_4k", "bluray", "dvd"].includes(c.format) || (c.kind !== "video_game" && !isReading(c.kind) && c.format === "digital_other"))),
     games: byTitle(copies.filter((c) => c.kind === "video_game" || ["game_disc", "game_cartridge", "steam", "xbox", "playstation", "switch", "epic", "gog"].includes(c.format))),
     board: byTitle(copies.filter((c) => c.format === "board_game")),
+    reading: byTitle(copies.filter(isBookCopy)).sort((a, b) => byName.compare(a.first.name ?? a.first.label ?? "", b.first.name ?? b.first.label ?? "")),
   };
   const sections: [Section, string][] = [
     ["discs", "Movies and shows"],
     ["games", "Video games"],
     ["board", "Board games"],
+    ["reading", "Books and comics"],
   ];
   const asked = sections.find(([s]) => s === params.show)?.[0];
   const show: Section = asked ?? sections.find(([s]) => groups[s].length > 0)?.[0] ?? "discs";
@@ -60,6 +66,7 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
     { n: groups.discs.length, label: "Movies and shows" },
     { n: groups.games.length, label: "Video games" },
     { n: groups.board.length, label: "Board games" },
+    { n: groups.reading.length, label: "Books and comics" },
     { n: services, label: "Subscriptions", href: "/settings" },
   ];
 
@@ -80,7 +87,7 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {stats.map((s) => {
           const body = (
             <>
@@ -156,7 +163,9 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
                   ]
                     .filter(Boolean)
                     .join(" · ")
-                : c.myStatus
+                : show === "reading"
+                  ? [c.details?.authors?.[0], c.year, c.myStatus && STATUS_LABELS[c.myStatus]].filter(Boolean).join(" · ")
+                  : c.myStatus
                   ? STATUS_LABELS[c.myStatus]
                   : metaLine({ kind: c.kind!, year: c.year, runtimeMinutes: c.runtimeMinutes, details: c.details });
             const body = (

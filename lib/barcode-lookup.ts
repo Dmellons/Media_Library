@@ -9,9 +9,13 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { bggConfigured, searchBoardGames } from "./bgg";
-import { boardGameQueries, readConsole, readProduct, type Format, type KindHint } from "./barcode";
+import { boardGameQueries, isIsbn, kindOfFormat, readConsole, readProduct, splitBarcode, type Format, type KindHint } from "./barcode";
 import { searchGames } from "./igdb";
-import { copyLabel, platformFor, type Kind } from "./labels";
+import { copyLabel, platformFor, type Kind, type Source } from "./labels";
+import { issuesByBarcode, metronConfigured, searchIssues } from "./metron";
+import type { Issue } from "./metron-parse";
+import { bookByIsbn, searchBooks } from "./openlibrary";
+import type { Book } from "./openlibrary-parse";
 import { searchTmdb } from "./tmdb";
 
 /** UPCitemdb's free tier: no key, 100 lookups a day. UPCITEMDB_BASE_URL exists for tests. */
@@ -21,11 +25,13 @@ export type Candidate = {
     /** Set when the title is already in the app. */
     titleId: string | null;
     kind: Kind;
-    source: "tmdb" | "igdb" | "bgg";
+    source: Source;
     sourceId: string;
     name: string;
     year: number | null;
     posterUrl: string | null;
+    /** What tells apart two of the same name: a book's author, or the year a comic's series began. */
+    by?: string;
 };
 
 export type ScanResult = {
@@ -45,6 +51,11 @@ export type ScanResult = {
     candidates: Candidate[];
     /** The search could not be made, so `candidates` says nothing. */
     searchFailed: boolean;
+    /**
+     * What stood in the way of a comic: its five small digits were not read, or
+     * Metron is not set up.
+     */
+    comic: "needs_digits" | "needs_metron" | null;
     /** What the copies with this code that the household already has are called. */
     alreadyOwned: string[];
 };
@@ -78,26 +89,28 @@ async function boardGames(query: string) {
 }
 
 export type Candidates = { candidates: Candidate[]; failed: boolean };
+type Found = Omit<Candidate, "titleId">;
 
-/** Movies, shows, video games or board games matching a name, with the ones already in the app marked. */
-export async function candidatesFor(query: string, kind: KindHint): Promise<Candidates> {
-    if (!query.trim()) return { candidates: [], failed: false };
-    if (kind === "board_game" && !bggConfigured()) return { candidates: [], failed: true };
-    let found: Omit<Candidate, "titleId">[] = [];
-    try {
-        if (kind === "board_game") {
-            found = (await boardGames(query)).map((g) => ({ kind: "board_game" as const, source: "bgg" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
-        } else if (kind === "video_game") {
-            found = (await searchGames(query)).map((g) => ({ kind: "video_game" as const, source: "igdb" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
-        } else {
-            found = (await searchTmdb(query)).map((r) => ({ kind: r.kind, source: "tmdb" as const, sourceId: r.sourceId, name: r.name, year: r.year, posterUrl: r.posterUrl }));
-        }
-    } catch (error) {
-        console.error("Candidate search failed:", error);
-        return { candidates: [], failed: true };
-    }
-    found = found.slice(0, 6);
-    if (found.length === 0) return { candidates: [], failed: false };
+const MOST = 6;
+
+const fromBook = (b: Book): Found => ({ kind: b.kind, source: "openlibrary", sourceId: b.sourceId, name: b.name, year: b.year, posterUrl: b.posterUrl, by: b.details.authors?.[0] });
+const fromIssue = (i: Issue): Found => ({ kind: "comic", source: "metron", sourceId: i.sourceId, name: i.name, year: i.year, posterUrl: i.posterUrl, by: i.seriesYear ? `series from ${i.seriesYear}` : undefined });
+
+/** Single comics from Metron, then collections from Open Library. One being unreachable does not hide the other's. */
+async function comics(query: string): Promise<Found[]> {
+    const [issues, books] = await Promise.allSettled([metronConfigured() ? searchIssues(query) : [], searchBooks(query)]);
+    for (const r of [issues, books]) if (r.status === "rejected") console.error("Comic search failed:", r.reason);
+    const singles = issues.status === "fulfilled" ? issues.value.map(fromIssue) : [];
+    const collected = books.status === "fulfilled" ? books.value.filter((b) => b.kind === "comic").map(fromBook) : [];
+    const found = [...singles.slice(0, Math.max(MOST - 2, MOST - collected.length)), ...collected];
+    if (!found.length && (issues.status === "rejected" || books.status === "rejected")) throw new Error("No comic source could be reached");
+    return found;
+}
+
+/** Marks the results that are already in the app. */
+async function withTitles(results: Found[]): Promise<Candidate[]> {
+    const found = results.slice(0, MOST);
+    if (found.length === 0) return [];
     const known = await db
         .select({ id: schema.titles.id, kind: schema.titles.kind, source: schema.titles.source, sourceId: schema.titles.sourceId })
         .from(schema.titles)
@@ -106,7 +119,70 @@ export async function candidatesFor(query: string, kind: KindHint): Promise<Cand
             sql`, `,
         )})`);
     const idOf = new Map(known.map((k) => [`${k.source}:${k.kind}:${k.sourceId}`, k.id]));
-    return { candidates: found.map((f) => ({ ...f, titleId: idOf.get(`${f.source}:${f.kind}:${f.sourceId}`) ?? null })), failed: false };
+    return found.map((f) => ({ ...f, titleId: idOf.get(`${f.source}:${f.kind}:${f.sourceId}`) ?? null }));
+}
+
+/**
+ * Titles of one kind matching a name, with the ones already in the app marked.
+ * A book is best asked for as "title author", a comic as "series #number".
+ */
+export async function candidatesFor(query: string, kind: KindHint): Promise<Candidates> {
+    if (!query.trim()) return { candidates: [], failed: false };
+    if (kind === "board_game" && !bggConfigured()) return { candidates: [], failed: true };
+    let found: Found[] = [];
+    try {
+        if (kind === "board_game") {
+            found = (await boardGames(query)).map((g) => ({ kind: "board_game" as const, source: "bgg" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
+        } else if (kind === "video_game") {
+            found = (await searchGames(query)).map((g) => ({ kind: "video_game" as const, source: "igdb" as const, sourceId: g.sourceId, name: g.name, year: g.year, posterUrl: g.posterUrl }));
+        } else if (kind === "book") {
+            found = (await searchBooks(query)).map(fromBook);
+        } else if (kind === "comic") {
+            found = await comics(query);
+        } else {
+            found = (await searchTmdb(query)).map((r) => ({ kind: r.kind, source: "tmdb" as const, sourceId: r.sourceId, name: r.name, year: r.year, posterUrl: r.posterUrl }));
+        }
+    } catch (error) {
+        console.error("Candidate search failed:", error);
+        return { candidates: [], failed: true };
+    }
+    return { candidates: await withTitles(found), failed: false };
+}
+
+type CodeMatch = { found: Found[]; name: string; kind: KindHint; format: Format | null };
+
+/**
+ * What a code itself says, for the two kinds with a catalogue that lists them:
+ * a book's ISBN at Open Library, a comic's barcode at Metron. Null when it is
+ * neither, or the catalogue does not have it.
+ */
+async function byCode(code: string): Promise<CodeMatch | null | "failed"> {
+    const { main, extra } = splitBarcode(code);
+    try {
+        if (isIsbn(code)) {
+            const book = await bookByIsbn(code);
+            return book && { found: [fromBook(book)], name: book.name, kind: book.kind, format: book.format };
+        }
+        if (!extra || !metronConfigured()) return null;
+        return comicMatch(await issuesByBarcode(main.replace(/^0/, ""), extra));
+    } catch (error) {
+        console.error("Lookup by code failed:", error);
+        return "failed";
+    }
+}
+
+const comicMatch = (issues: Issue[]): CodeMatch | null => (issues.length ? { found: issues.map(fromIssue), name: issues[0].name, kind: "comic", format: "comic_issue" } : null);
+
+/** The series a comic's barcode names when its five small digits were not read. */
+async function seriesByCode(code: string): Promise<CodeMatch | null> {
+    if (!metronConfigured() || !/^0\d{12}$/.test(code)) return null;
+    try {
+        const match = comicMatch(await issuesByBarcode(code.slice(1), null));
+        return match && { ...match, name: match.name.replace(/ #\S+$/, "") };
+    } catch (error) {
+        console.error("Comic series lookup failed:", error);
+        return null;
+    }
 }
 
 export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code: string): Promise<ScanResult> {
@@ -131,11 +207,15 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
         db.select().from(schema.barcodes).where(eq(schema.barcodes.code, code)).limit(1),
     ]);
 
-    let rawTitle = stored?.rawTitle ?? null;
+    // The catalogues answer for free, so they come before the 100 product lookups a day.
+    const direct = confirmed.length ? null : await byCode(code);
+    let match = direct === "failed" ? null : direct;
+
+    let rawTitle = match?.name ?? stored?.rawTitle ?? null;
     let category = "";
     let lookupFailed = false;
-    if (!stored) {
-        const found = await upcLookup(code);
+    if (!match && !stored && !confirmed.length) {
+        const found = await upcLookup(splitBarcode(code).main);
         if (found === "failed") {
             lookupFailed = true;
         } else {
@@ -149,23 +229,40 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
         }
     }
 
-    const read = rawTitle ? readProduct(rawTitle, category) : { query: "", kind: "screen" as KindHint, format: null };
-    const format = (stored?.format as Format | null | undefined) ?? read.format;
-    const kind: KindHint =
-        confirmed[0]?.kind === "video_game" ? "video_game" : confirmed[0]?.kind === "board_game" ? "board_game" : format === "board_game" ? "board_game" : format === "game_disc" || format === "game_cartridge" ? "video_game" : read.kind;
-    const search = confirmed.length ? { candidates: [], failed: false } : await candidatesFor(read.query, kind);
+    const byNature: KindHint | null = isIsbn(code) ? "book" : splitBarcode(code).extra ? "comic" : null;
+    const read = match ? { query: match.name, kind: match.kind, format: match.format } : rawTitle ? readProduct(rawTitle, category) : { query: "", kind: "screen" as KindHint, format: null };
+    let format = (stored?.format as Format | null | undefined) ?? read.format;
+    if (byNature && format && !["book", "comic"].includes(kindOfFormat(format))) format = null;
+    // Something with a barcode on it is not an e-book, whatever its edition is filed as.
+    if (format === "ebook") format = null;
+    if (byNature === "comic") format ??= "comic_issue";
+    let kind: KindHint = format ? kindOfFormat(format) : byNature && read.kind !== "comic" ? byNature : read.kind;
+    if (confirmed[0]) kind = confirmed[0].kind === "movie" || confirmed[0].kind === "tv" ? "screen" : confirmed[0].kind;
+
+    // Nothing knows the code, or it is some comic: it may be a series Metron has.
+    const bare = !byNature && !confirmed.length && (!rawTitle || kind === "comic");
+    if (bare) {
+        match = await seriesByCode(code);
+        if (match) {
+            rawTitle ??= match.name;
+            kind = "comic";
+            format = "comic_issue";
+        }
+    }
+    const search = confirmed.length ? { candidates: [], failed: false } : match ? { candidates: await withTitles(match.found), failed: false } : await candidatesFor(read.query, kind);
 
     return {
         code,
         rawTitle,
-        lookupFailed,
+        lookupFailed: lookupFailed && !match,
         kind,
         format,
         platform: format && rawTitle ? platformFor(format, readConsole(`${rawTitle} ${category}`)) : null,
-        query: read.query,
+        query: read.query || (match?.name ?? ""),
         confirmed,
         candidates: search.candidates,
-        searchFailed: search.failed,
+        searchFailed: search.failed || direct === "failed",
+        comic: kind !== "comic" || confirmed.length || isIsbn(code) ? null : !metronConfigured() ? "needs_metron" : bare ? "needs_digits" : null,
         alreadyOwned: owned.map(copyLabel),
     };
 }

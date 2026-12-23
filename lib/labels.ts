@@ -1,6 +1,8 @@
 // lib/labels.ts — the words the interface uses for stored values. Safe to import anywhere.
 
-export type Kind = "movie" | "tv" | "video_game" | "board_game";
+export type Kind = "movie" | "tv" | "video_game" | "board_game" | "book" | "comic";
+/** The service a title's data comes from. */
+export type Source = "tmdb" | "igdb" | "bgg" | "openlibrary" | "metron";
 export type Status = "queued" | "in_progress" | "paused" | "finished" | "dropped";
 /** A library scope: a status, or "none" for owned-with-no-plans. */
 export type Scope = Status | "none";
@@ -10,7 +12,13 @@ export const KIND_LABELS: Record<Kind, string> = {
     tv: "Show",
     video_game: "Video game",
     board_game: "Board game",
+    book: "Book",
+    comic: "Comic",
 };
+
+/** Kinds a subscription can include, so a page says where they are streaming or included. */
+export const onServices = (kind: Kind) => kind === "movie" || kind === "tv" || kind === "video_game";
+export const isReading = (kind: Kind | null) => kind === "book" || kind === "comic";
 
 export const STATUS_LABELS: Record<Scope, string> = {
     queued: "Queued",
@@ -38,6 +46,12 @@ export const FORMAT_LABELS: Record<string, string> = {
     epic: "Epic",
     gog: "GOG",
     digital_other: "Digital",
+    hardcover: "Hardcover",
+    paperback: "Paperback",
+    ebook: "E-book",
+    audiobook: "Audiobook",
+    comic_issue: "Single issue",
+    graphic_novel: "Graphic novel",
 };
 
 /** The formats offered when adding a copy of each kind of title. */
@@ -46,6 +60,8 @@ export const FORMATS_BY_KIND: Record<Kind, string[]> = {
     tv: ["bluray_4k", "bluray", "dvd", "digital_other"],
     video_game: ["steam", "xbox", "playstation", "switch", "epic", "gog", "digital_other", "game_disc", "game_cartridge"],
     board_game: ["board_game"],
+    book: ["hardcover", "paperback", "ebook", "audiobook"],
+    comic: ["comic_issue", "graphic_novel", "ebook"],
 };
 
 /** The consoles offered for a game on a disc or cartridge. Older ones go in as "Game disc" or "Cartridge" with a note. */
@@ -72,7 +88,7 @@ export function copyLabel(copy: { format: string; platform?: string | null }): s
     return FORMAT_LABELS[copy.format] ?? copy.format;
 }
 
-export const PHYSICAL_FORMATS = new Set(["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game"]);
+export const PHYSICAL_FORMATS = new Set(["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game", "hardcover", "paperback", "comic_issue", "graphic_novel"]);
 
 export function runtimeLabel(minutes: number | null | undefined): string | null {
     if (!minutes || minutes <= 0) return null;
@@ -97,12 +113,13 @@ type MetaTitle = {
     kind: Kind;
     year?: number | null;
     runtimeMinutes?: number | null;
-    details?: { seasons?: number; minPlayers?: number; maxPlayers?: number; isExpansion?: boolean } | null;
+    details?: { seasons?: number; minPlayers?: number; maxPlayers?: number; isExpansion?: boolean; authors?: string[] } | null;
 };
 
-/** The grey line under a title: "Movie · 2024 · 2h 46m". */
+/** The grey line under a title: "Movie · 2024 · 2h 46m", "Book · Frank Herbert · 1965". */
 export function metaLine(t: MetaTitle): string {
     const parts: string[] = [t.details?.isExpansion ? "Expansion" : KIND_LABELS[t.kind]];
+    if (isReading(t.kind) && t.details?.authors?.length) parts.push(t.details.authors[0]);
     if (t.year) parts.push(String(t.year));
     if (t.kind === "tv" && t.details?.seasons) parts.push(`${t.details.seasons} season${t.details.seasons === 1 ? "" : "s"}`);
     const players = t.kind === "board_game" && playersLabel(t.details);

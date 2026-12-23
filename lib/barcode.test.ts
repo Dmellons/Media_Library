@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boardGameQueries, normalizeBarcode, readConsole, readProduct } from "./barcode";
+import { boardGameQueries, normalizeBarcode, readConsole, readProduct, isIsbn, isOneProduct, sameBox, splitBarcode } from "./barcode";
 
 test("UPC-A becomes the equal EAN-13", () => {
     assert.equal(normalizeBarcode("883929543236"), "0883929543236");
@@ -62,4 +62,41 @@ test("a shop's board game name is cut down to the game's own", () => {
 test("the whole name is tried first, so a name with sales words in it is still found", () => {
     assert.equal(boardGameQueries("The Game of Life")[0], "The Game of Life");
     assert.equal(boardGameQueries("Family")[0], "Family");
+});
+
+test("a comic keeps the five small digits, and a book drops them", () => {
+    assert.equal(normalizeBarcode("70985301360801211"), "70985301360801211");
+    assert.equal(normalizeBarcode("0 70985 30136 08 01211"), "70985301360801211");
+    assert.equal(normalizeBarcode("978014032872151499"), "9780140328721");
+    assert.deepEqual(splitBarcode("70985301360801211"), { main: "0709853013608", extra: "01211" });
+    assert.deepEqual(splitBarcode("0883929543236"), { main: "0883929543236", extra: null });
+});
+
+test("an ISBN-10 becomes the ISBN-13 on the barcode", () => {
+    assert.equal(normalizeBarcode("0-14-032872-6"), "9780140328721");
+    assert.equal(normalizeBarcode("080442957X"), "9780804429573");
+    assert.equal(normalizeBarcode("0140328727"), null);
+    assert.ok(isIsbn("9780140328721"));
+    assert.ok(!isIsbn("9790000000000"));
+});
+
+test("two reads of one box are the same box, with or without the small digits", () => {
+    assert.ok(sameBox("709853013608", "70985301360801211"));
+    assert.ok(!sameBox("70985301360801211", "70985301360801311"));
+    assert.ok(sameBox("883929543236", "0883929543236"));
+});
+
+test("a comic's barcode without its small digits is not remembered for one issue", () => {
+    assert.ok(!isOneProduct("0709853013608", "comic_issue"));
+    assert.ok(isOneProduct("70985301360801211", "comic_issue"));
+    assert.ok(isOneProduct("9780140328721", "graphic_novel"));
+    assert.ok(isOneProduct("0883929543236", "dvd"));
+});
+
+test("books and comics are recognised from a shop's name or category", () => {
+    assert.deepEqual(readProduct("The Glass Orchard (Paperback)", "Media > Books"), { query: "The Glass Orchard", kind: "book", format: "paperback" });
+    assert.deepEqual(readProduct("Starfall #12 Image Comics Comic Book"), { query: "Starfall #12", kind: "comic", format: "comic_issue" });
+    assert.deepEqual(readProduct("Starfall Graphic Novel Hardcover", "Media > Books > Comics"), { query: "Starfall", kind: "comic", format: "graphic_novel" });
+    assert.equal(readProduct("DC Comics Deck-Building Card Game", "Toys & Games").kind, "board_game");
+    assert.equal(readProduct("Comic Book Men [DVD]").kind, "screen");
 });

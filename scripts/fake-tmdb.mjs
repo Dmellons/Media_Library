@@ -10,7 +10,9 @@
 // "stand-in", or "private" for one that shows nothing), and
 // PSN_BASE_URL=http://localhost:4010/psn (any code of 64 letters and digits;
 // one starting with "bad" is refused). For board games, set
-// BGG_BASE_URL=http://localhost:4010/bgg and any BGG_API_TOKEN.
+// BGG_BASE_URL=http://localhost:4010/bgg and any BGG_API_TOKEN. For books and
+// comics, OPENLIBRARY_BASE_URL=http://localhost:4010/openlibrary,
+// METRON_BASE_URL=http://localhost:4010/metron and any METRON_API_TOKEN.
 //
 //   node scripts/fake-tmdb.mjs
 import { createServer } from "node:http";
@@ -149,6 +151,26 @@ ${expands ? link("expansion", expands, 'inbound="true"') : link("expansion", `${
 <statistics page="1"><ratings><usersrated value="${votes}"/><average value="8.04"/><ranks><rank type="subtype" id="1" name="boardgame" value="37"/></ranks><averageweight value="${weight}"/></ratings></statistics></item>`;
 }
 
+// Open Library and Metron. Search either for "down" to have it fail.
+const BOOKS = [
+    // work, title, author, year, subjects, pages, [isbn, format]...
+    ["OL100W", "The Glass Orchard", "Nora Example", 1998, ["Fiction, fantasy, general", "Orchards", "Magic"], 412, ["9780000001009", "Mass Market Paperback"], ["9780000001016", "Hardcover"]],
+    ["OL101W", "A Short Walk Home", "Tom Placeholder", 2015, ["Biography", "Memoirs"], 208, ["9780000001108", null]],
+    ["OL102W", "Starfall, Volume One", "Wren Writer", 2013, ["Comic books, strips", "Graphic novels", "Science fiction"], 160, ["9780000001207", "Paperback"]],
+    ["OL103W", "Starfall: The Making of a Universe", "Dana Essayist", 2019, ["Art", "Design", "Science fiction, history and criticism"], 256, ["9780000001306", "Hardcover"]],
+];
+const olDoc = ([id, title, author, year, subject, pages, ...editions], isbn) => ({
+    key: `/works/${id}`, title, author_name: [author], first_publish_year: year, subject, number_of_pages_median: pages,
+    editions: { docs: [{ title, publisher: ["Example House"], format: [(editions.find(([code]) => code === isbn) ?? editions[0])[1]].filter(Boolean) }] },
+});
+const starfall = (n, year) => ({ id: 5000 + n + (year === 2020 ? 100 : 0), series: { id: 1, name: "Starfall", volume: year === 2020 ? 2 : 1, year_began: year }, number: String(n), cover_date: `${year + Math.floor(n / 10)}-0${(n % 9) + 1}-01`, image: null, upc: `${year === 2020 ? "700000000028" : "700000000011"}${String(n).padStart(3, "0")}11` });
+const ISSUES = [...Array.from({ length: 12 }, (_, i) => starfall(i + 1, 2012)), starfall(1, 2020), starfall(2, 2020)];
+const issueInFull = (i) => ({
+    ...i, series: { ...i.series, series_type: { name: "Ongoing Series" }, genres: [{ name: "Science Fiction" }] }, publisher: { name: "Example Comics" }, imprint: null, title: "", name: ["The Long Night"], rating: { name: "Teen" }, page: 32, store_date: i.cover_date,
+    desc: "A stand-in description of one issue, long enough to wrap onto a second line on a phone.", arcs: [{ name: "The First Winter" }], characters: [{ name: "Captain Example" }, { name: "The Lamplighter" }],
+    credits: [{ creator: "Wren Writer", role: [{ name: "Writer" }] }, { creator: "Ari Artist", role: [{ name: "Artist" }, { name: "Cover" }] }], resource_url: `https://metron.cloud/issue/${i.id}/`,
+});
+
 createServer(async (req, res) => {
     const url = new URL(req.url, "http://localhost");
     if (url.pathname.startsWith("/igdb/")) {
@@ -186,6 +208,28 @@ createServer(async (req, res) => {
         if (words.includes("down")) return res.writeHead(503).end();
         if (words.includes("busy") && (busy = !busy)) return res.writeHead(202).end("<message>Your request has been accepted</message>");
         return xml(BOARD_GAMES.filter(([, name]) => words.every((w) => name.toLowerCase().includes(w))).map(([id, name, year]) => `<item type="boardgame" id="${id}"><name type="primary" value="${escape(name)}"/><yearpublished value="${year}"/></item>`));
+    }
+    if (url.pathname.startsWith("/openlibrary/")) {
+        console.log(`openlibrary ${url.pathname} ${url.searchParams.get("q") ?? ""}`);
+        const page = url.pathname.match(/^\/openlibrary\/works\/(OL\d+W)\.json$/)?.[1];
+        if (page) return BOOKS.some(([id]) => id === page) ? json({ type: { key: "/type/work" }, description: { value: "A stand-in description of a book, long enough to wrap onto a second line on a phone.\r\n\r\n----------\r\nAlso contained in: something else" } }) : json({}, 404);
+        const q = url.searchParams.get("q").toLowerCase();
+        if (/\bdown\b/.test(q)) return json({}, 503);
+        const [, field, value] = q.match(/^(isbn|key):(.+)$/) ?? [];
+        const words = q.split(/[^\w]+/).filter(Boolean);
+        const docs = BOOKS.filter(([id, title, author, , , , ...editions]) => (field === "isbn" ? editions.some(([code]) => code === value) : field === "key" ? value === `/works/${id.toLowerCase()}` : words.every((w) => `${title} ${author}`.toLowerCase().includes(w))));
+        return json({ numFound: docs.length, docs: docs.map((d) => olDoc(d, value)) });
+    }
+    if (url.pathname.startsWith("/metron/issue/")) {
+        console.log(`metron ${url.pathname}${url.search}`);
+        if (!/^Bearer \S/.test(req.headers.authorization ?? "")) return json({ detail: "Authentication credentials were not provided." }, 401);
+        const id = url.pathname.match(/^\/metron\/issue\/(\d+)\/$/)?.[1];
+        const one = ISSUES.find((i) => String(i.id) === id);
+        if (id) return one ? json(issueInFull(one)) : json({}, 404);
+        const p = url.searchParams;
+        if (p.get("series_q") === "down") return json({}, 503);
+        const found = ISSUES.filter((i) => (!p.has("upc") || i.upc === p.get("upc")) && (!p.has("upc_starts_with") || i.upc.startsWith(p.get("upc_starts_with"))) && (!p.has("number") || i.number === p.get("number")) && (!p.has("series_q") || p.get("series_q").toLowerCase().split(" ").every((w) => i.series.name.toLowerCase().includes(w))));
+        return json({ count: found.length, next: null, results: found });
     }
     if (url.pathname === "/ai/v1/models") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "stand-in-model" }] }));
     if (url.pathname === "/ai/v1/chat/completions") {

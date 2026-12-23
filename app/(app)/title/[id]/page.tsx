@@ -13,7 +13,7 @@ import type { PlayParticipant } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
 import { andList, weightOf, winners } from "@/lib/game-night";
-import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, metaLine, runtimeLabel } from "@/lib/labels";
+import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, isReading, metaLine, onServices, runtimeLabel } from "@/lib/labels";
 import { showProgress } from "@/lib/progress";
 import { firstName, getHousehold, getTitle, hasPsPlus, playsOf, recentGuests, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
 
@@ -76,18 +76,21 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   const paid = [...new Map(where.services.filter((s) => s.type === "rent" || s.type === "buy").map((s) => [s.name, s])).values()];
   const isBoard = title.kind === "board_game";
   const isGame = title.kind === "video_game" || isBoard;
+  const isBook = isReading(title.kind);
+  // What the household has decides whether these can be started, so it comes first.
+  const ownedFirst = isGame || isBook;
   const progress = title.kind === "tv" && entry ? showProgress(entry, title.details.seasonEpisodes) : null;
   const tracking = title.kind === "tv" && (entry?.status === "in_progress" || entry?.status === "paused");
   const next = tracking ? progress?.next : null;
   const nextEpisode = next && (await seasonWithEpisodes(title, next.season))?.episodes.find((e) => e.number === next.episode);
-  const makers = title.kind === "video_game" ? about.developers : isBoard ? about.designers : (about.crew?.[0]?.names ?? about.networks);
+  const makers = title.kind === "video_game" ? about.developers : isBoard ? about.designers : isBook ? title.details.authors : (about.crew?.[0]?.names ?? about.networks);
   const { bestWith, complexity } = title.details;
   const members = household.members.map((m) => ({ id: m.id, name: firstName(m.name) }));
   const playerName = (p: PlayParticipant) => p.guestName ?? members.find((m) => m.id === p.userId)?.name ?? "Someone";
   const wins = winners(plays, playerName);
   const hidden = <input type="hidden" name="titleId" value={title.id} />;
 
-  const included = !isBoard && (
+  const included = onServices(title.kind) && (
     <div key="included" className="flex flex-col gap-1.5">
       <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">{isGame ? "Included with" : "Streaming on"}</h3>
       {services.length ? (
@@ -144,7 +147,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
           </fieldset>
           <label className="flex flex-col gap-1 text-[13px] text-muted">
             Edition (optional)
-            <input name="edition" placeholder="Steelbook, Director's cut…" className={FIELD} />
+            <input name="edition" placeholder={isBook ? "Signed, first printing, variant cover…" : "Steelbook, Director's cut…"} className={FIELD} />
           </label>
           <Submit className={BUTTON_PRIMARY}>Add to shelf</Submit>
           <p className="text-[13px] text-muted">Copies belong to {household.name}, so everyone in it sees them.</p>
@@ -155,11 +158,11 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   // A game leads with where the household owns it; a film or show with where it is streaming.
   const whereSection = (
     <section className="flex flex-col gap-3">
-      <SectionTitle>{isGame ? "Where to play" : "Where to watch"}</SectionTitle>
+      <SectionTitle>{isGame ? "Where to play" : isBook ? "Your copies" : "Where to watch"}</SectionTitle>
       <div className={`${CARD} flex flex-col gap-4 p-4`}>
-        {isGame ? [owned, included] : [included, owned]}
+        {ownedFirst ? [owned, included] : [included, owned]}
 
-        {!isGame && !where.onPlex && (household.hasPlex || user.canRequestPlex) && (
+        {!ownedFirst && !where.onPlex && (household.hasPlex || user.canRequestPlex) && (
           <div className="flex flex-col gap-2">
             <h3 className="text-xs font-semibold tracking-wider text-muted uppercase">Plex</h3>
             {request?.status === "open" ? (
@@ -209,7 +212,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </div>
       </header>
 
-      {isGame && whereSection}
+      {ownedFirst && whereSection}
 
       <section aria-label="Your status" className="flex flex-col gap-3">
         <form action={setStatus} className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
@@ -366,7 +369,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
         </section>
       )}
 
-      {!isGame && whereSection}
+      {!ownedFirst && whereSection}
 
       {(title.overview || about.storyline) && (
         // A wide screen has the synopsis in the header, so there this holds only what is left.

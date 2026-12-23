@@ -5,6 +5,7 @@
 // an hour, and a saved game is read again only once a week (lib/catalog.ts).
 import "server-only";
 import { nearestHits, parseSearch, parseThings, rankGames, type BoardGame } from "./bgg-parse";
+import { politely, wait } from "./polite";
 
 // The address must have no "www": BoardGameGeek refuses the token there.
 // BGG_BASE_URL exists so tests can point the client at a local stand-in.
@@ -20,16 +21,7 @@ const SPACING_MS = 1000;
 const TRY_AGAIN = new Set([202, 429, 500, 502, 503]);
 const WAITS_MS = [2000, 4000];
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-
-let line: Promise<unknown> = Promise.resolve();
-
-/** Runs one request at a time, a second apart. */
-function inLine<T>(job: () => Promise<T>): Promise<T> {
-    const result = line.then(job);
-    line = result.catch(() => {}).then(() => wait(SPACING_MS));
-    return result;
-}
+const { inLine, remember } = politely(SPACING_MS);
 
 function bgg(path: string, params: Record<string, string>): Promise<string> {
     return inLine(async () => {
@@ -48,24 +40,6 @@ function bgg(path: string, params: Record<string, string>): Promise<string> {
             await wait(WAITS_MS[attempt]);
         }
     });
-}
-
-const KEPT_MS = 60 * 60 * 1000;
-const KEPT_MOST = 500;
-const kept = new Map<string, { at: number; value: Promise<unknown> }>();
-
-/** Remembers an answer for an hour, and shares one that is still on its way. A failure is not kept. */
-function remember<T>(key: string, read: () => Promise<T>): Promise<T> {
-    const hit = kept.get(key);
-    if (hit && Date.now() - hit.at < KEPT_MS) return hit.value as Promise<T>;
-    const value = read();
-    kept.delete(key);
-    kept.set(key, { at: Date.now(), value });
-    value.catch(() => {
-        if (kept.get(key)?.value === value) kept.delete(key);
-    });
-    if (kept.size > KEPT_MOST) kept.delete(kept.keys().next().value!);
-    return value;
 }
 
 /** Up to 20 games in full, by id. One that BoardGameGeek no longer has is missing from the answer. */

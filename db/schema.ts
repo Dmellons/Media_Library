@@ -33,8 +33,8 @@ const updatedAt = () => timestamp("updated_at", { withTimezone: true }).notNull(
 // Enums
 // ---------------------------------------------------------------------------
 
-export const titleKind = pgEnum("title_kind", ["movie", "tv", "video_game", "board_game"]);
-export const titleSource = pgEnum("title_source", ["tmdb", "igdb", "bgg"]);
+export const titleKind = pgEnum("title_kind", ["movie", "tv", "video_game", "board_game", "book", "comic"]);
+export const titleSource = pgEnum("title_source", ["tmdb", "igdb", "bgg", "openlibrary", "metron"]);
 export const userRole = pgEnum("user_role", ["admin", "member"]);
 export const friendshipStatus = pgEnum("friendship_status", ["pending", "accepted"]);
 
@@ -57,6 +57,14 @@ export const copyFormat = pgEnum("copy_format", [
     "epic",
     "gog",
     "digital_other",
+    "hardcover",
+    "paperback",
+    "ebook",
+    "audiobook",
+    /** A single issue. */
+    "comic_issue",
+    /** Any comic sold as a book: a graphic novel, a collection, a volume of manga. */
+    "graphic_novel",
 ]);
 export const copyCondition = pgEnum("copy_condition", ["new", "mint", "excellent", "good", "fair", "poor"]);
 
@@ -175,6 +183,10 @@ export type TitleDetails = {
     isExpansion?: boolean;
     /** The cover at full size: `posterUrl` is only 150 pixels tall for a board game. */
     imageUrl?: string;
+    // books and comics
+    /** Up to three, for lists. A comic's are its writers. */
+    authors?: string[];
+    pages?: number;
 };
 
 export type Person = {
@@ -247,6 +259,12 @@ export type TitleAbout = {
     expands?: string[];
     /** Place in BoardGameGeek's overall ranking. */
     rank?: number;
+    // books and comics
+    authors?: string[];
+    /** The stories inside a comic. */
+    stories?: string[];
+    arcs?: string[];
+    characters?: string[];
 };
 
 export type Episode = {

@@ -4,11 +4,11 @@
 // Every entry gets a weight from about -1 (disliked) to 1 (loved). The
 // best-liked titles become seeds; TMDB and IGDB say what is similar to each
 // one; a title near several seeds, in genres the person likes, ranks first.
-import type { Kind, Status } from "./labels";
+import type { Kind, Source, Status } from "./labels";
 
 export type TasteTitle = {
     kind: Kind;
-    source: "tmdb" | "igdb" | "bgg";
+    source: Source;
     sourceId: string;
     name: string;
     genres: string[];

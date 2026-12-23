@@ -6,15 +6,12 @@ import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, CARD, Empty, FIELD, PageTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import type { KindHint } from "@/lib/barcode";
+import { kindOfFormat } from "@/lib/barcode";
 import { candidatesFor } from "@/lib/barcode-lookup";
 import { KIND_LABELS, copyLabel } from "@/lib/labels";
 import { getCopy } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Match a copy" };
-
-const kindOf = (format: string): KindHint =>
-  format === "board_game" ? "board_game" : ["bluray_4k", "bluray", "dvd", "digital_other"].includes(format) ? "screen" : "video_game";
 
 /** Says which title a copy saved with just a name is. */
 export default async function MatchCopy({ params, searchParams }: PageProps<"/shelf/match/[copyId]">) {
@@ -24,7 +21,7 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
   if (copy.titleId) redirect(`/title/${copy.titleId}`);
   const asked = (await searchParams).q;
   const q = ((Array.isArray(asked) ? asked[0] : asked) ?? copy.label ?? "").trim().slice(0, 100);
-  const kind = kindOf(copy.format);
+  const kind = kindOfFormat(copy.format);
   const { candidates, failed } = q.length >= 2 ? await candidatesFor(q, kind) : { candidates: [], failed: false };
 
   return (
@@ -37,7 +34,7 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
 
       {failed && (
         <p role="alert" className={`${CARD} border border-line-strong px-4 py-3 text-sm`}>
-          {kind === "board_game" ? "BoardGameGeek" : "The search"} could not be reached just now. Search again in a moment.
+          {kind === "board_game" ? "BoardGameGeek" : kind === "book" ? "Open Library" : "The search"} could not be reached just now. Search again in a moment.
         </p>
       )}
       {!failed && candidates.length === 0 && <Empty>{q.length < 2 ? "Type at least two letters." : `Nothing found for “${q}”. Try fewer words.`}</Empty>}
@@ -47,7 +44,8 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
             <li key={c.sourceId + c.kind}>
               <form action={matchCopy}>
                 <input type="hidden" name="copyId" value={copy.id} />
-                <input type="hidden" name="kind" value={c.kind} />
+                {/* Open Library cannot always tell a graphic novel from a book; the copy's format can. */}
+                <input type="hidden" name="kind" value={c.source === "openlibrary" && copy.format === "graphic_novel" ? "comic" : c.kind} />
                 <input type="hidden" name="source" value={c.source} />
                 <input type="hidden" name="sourceId" value={c.sourceId} />
                 <input type="hidden" name="name" value={c.name} />
@@ -56,7 +54,7 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
                   <span className="min-w-0 flex-1">
                     <span className="font-semibold">{c.name}</span>
                     <span className="text-muted">
-                      {c.year ? ` (${c.year})` : ""} · {KIND_LABELS[c.kind]}
+                      {c.year ? ` (${c.year})` : ""} · {[KIND_LABELS[c.kind], c.by].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                   <span className="text-[13px] font-semibold text-accent">This one</span>

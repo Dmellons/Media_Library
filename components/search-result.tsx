@@ -2,7 +2,7 @@
 // a button that adds it to the queue.
 import Link from "next/link";
 import { addTitle } from "@/app/actions";
-import { KIND_LABELS, STATUS_LABELS, copyLabel } from "@/lib/labels";
+import { KIND_LABELS, STATUS_LABELS, copyLabel, onServices } from "@/lib/labels";
 import type { SearchResult as Result } from "@/lib/search";
 import { Poster } from "./poster";
 import { Submit } from "./submit";
@@ -44,7 +44,7 @@ export function SearchResult({ result: r }: { result: Result }) {
             <div className="text-sm text-muted">Not owned</div>
           )}
         </div>
-        {r.kind !== "board_game" && (
+        {onServices(r.kind) && (
           <div>
             <div className={COLUMN_TITLE}>{isGame ? "Included with" : "Streaming on"}</div>
             {r.services.length ? (

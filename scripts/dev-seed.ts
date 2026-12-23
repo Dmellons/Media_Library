@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../db/schema";
+import type { Kind, Source } from "../lib/labels";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const db = drizzle(pool, { schema });
@@ -49,8 +50,8 @@ async function main() {
     await db.insert(schema.householdServices).values(["Netflix", "Max", "PC Game Pass"].map((name) => ({ householdId: home.id, providerId: p[name] })));
 
     type Seed = {
-        kind: "movie" | "tv" | "video_game" | "board_game";
-        source: "tmdb" | "igdb" | "bgg";
+        kind: Kind;
+        source: Source;
         sourceId: string;
         name: string;
         year: number;
@@ -82,6 +83,10 @@ async function main() {
         { kind: "video_game", source: "igdb", sourceId: "119133", name: "Elden Ring", year: 2022, status: null, copy: "game_disc", platform: "PS5" },
         { kind: "board_game", source: "bgg", sourceId: "266192", name: "Wingspan", year: 2019, runtime: 70, details: { minPlayers: 1, maxPlayers: 5 }, status: null, copy: "board_game" },
         { kind: "board_game", source: "bgg", sourceId: "178900", name: "Codenames", year: 2015, runtime: 15, details: { minPlayers: 2, maxPlayers: 8 }, status: null, copy: "board_game" },
+        { kind: "book", source: "openlibrary", sourceId: "OL100W", name: "The Glass Orchard", year: 1998, details: { authors: ["Nora Example"], pages: 412 }, status: "in_progress", copy: "paperback" },
+        { kind: "book", source: "openlibrary", sourceId: "OL101W", name: "A Short Walk Home", year: 2015, details: { authors: ["Tom Placeholder"], pages: 208 }, status: "queued", copy: "hardcover" },
+        { kind: "comic", source: "metron", sourceId: "5010", name: "Starfall #10", year: 2013, details: { authors: ["Wren Writer"], pages: 32 }, status: null, copy: "comic_issue" },
+        { kind: "comic", source: "metron", sourceId: "5002", name: "Starfall #2", year: 2012, details: { authors: ["Wren Writer"], pages: 32 }, status: null, copy: "comic_issue" },
     ];
 
     for (const [i, s] of seeds.entries()) {

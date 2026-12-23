@@ -4,6 +4,7 @@ import { BackButton, BottomNav, TopNav } from "@/components/nav";
 import { Sheet } from "@/components/sheet";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
+import { requestCount } from "@/lib/friends";
 import { firstName, getHousehold } from "@/lib/queries";
 
 const MENU_ROW = "flex min-h-14 flex-col justify-center rounded-lg";
@@ -14,7 +15,8 @@ const MENU_ROW = "flex min-h-14 flex-col justify-center rounded-lg";
 // wider screen it goes straight to settings.
 export default async function AppLayout({ children }: LayoutProps<"/">) {
   const user = await requireUser();
-  const household = await getHousehold(user.householdId);
+  const [household, requests] = await Promise.all([getHousehold(user.householdId), requestCount(user)]);
+  const waiting = requests ? `${requests} friend ${requests === 1 ? "request" : "requests"}` : null;
   const avatar = user.avatarUrl ? (
     <Image src={user.avatarUrl} alt="" width={36} height={36} className="rounded-full" />
   ) : (
@@ -23,6 +25,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     </span>
   );
   const menu = [
+    { href: "/friends", label: "Friends", about: waiting ?? "What they rated, and who sees your ratings", news: waiting !== null },
     { href: "/shelf/scan", label: aiConfigured() ? "Scan a barcode or cover" : "Scan a barcode", about: "Add a Blu-ray, a game disc or a board game" },
     { href: "/shelf/game-night", label: "Game night", about: "What to play, by players and time" },
     { href: "/shelf/import", label: "Import games", about: "Steam, PlayStation, Xbox or a list of discs" },
@@ -37,27 +40,32 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl font-bold">
           Media Library
         </Link>
-        <TopNav />
+        <TopNav requests={requests} />
         <Link
           href="/settings"
           aria-label={`Settings for ${household.name}`}
           className="ml-auto hidden min-h-11 items-center gap-3 rounded-lg text-sm text-muted md:inline-flex"
         >
-          {household.name} · {firstName(user.name)}
+          <span className="hidden lg:inline">
+            {household.name} · {firstName(user.name)}
+          </span>
           {avatar}
         </Link>
         <div className="ml-auto md:hidden">
           <Sheet
             label={
               <>
-                {avatar}
+                <span className="relative">
+                  {avatar}
+                  {waiting && <span className="absolute -top-0.5 -right-0.5 size-3 rounded-full border-2 border-ground bg-accent" />}
+                </span>
                 <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M6 9l6 6 6-6" />
                 </svg>
               </>
             }
             title={household.name}
-            buttonLabel="Menu"
+            buttonLabel={waiting ? `Menu, ${waiting}` : "Menu"}
             buttonClassName="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-muted"
           >
             <nav aria-label="More">
@@ -66,7 +74,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
                   <li key={item.href}>
                     <Link href={item.href} className={MENU_ROW}>
                       <span className="font-semibold">{item.label}</span>
-                      <span className="text-[13px] text-muted">{item.about}</span>
+                      <span className={`text-[13px] ${"news" in item && item.news ? "font-semibold text-accent" : "text-muted"}`}>{item.about}</span>
                     </Link>
                   </li>
                 ))}

@@ -7,6 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
+import { ratingColumns } from "@/lib/friends";
 import { askForSuggestions, makeSuggestions } from "@/lib/suggest";
 import { ASK_LENGTH } from "@/lib/taste";
 
@@ -47,14 +48,15 @@ export async function seenSuggestion(form: FormData) {
     const user = await requireUser();
     const titleId = text(form, "titleId");
     const n = Number(text(form, "rating"));
-    const rating = Number.isInteger(n) && n >= 1 && n <= 10 ? n : undefined;
+    const rating = Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
     if (!(await answer(user.id, titleId, "seen_it"))) return;
+    const columns = rating === null ? null : ratingColumns(user, rating);
     await db
         .insert(schema.entries)
-        .values({ userId: user.id, titleId, status: "finished", rating, timesFinished: 1 })
+        .values({ userId: user.id, titleId, status: "finished", ...columns?.insert, timesFinished: 1 })
         .onConflictDoUpdate({
             target: [schema.entries.userId, schema.entries.titleId],
-            set: { status: "finished", rating, timesFinished: sql`greatest(${schema.entries.timesFinished}, 1)`, updatedAt: new Date() },
+            set: { status: "finished", ...columns?.update, timesFinished: sql`greatest(${schema.entries.timesFinished}, 1)`, updatedAt: new Date() },
         });
     refreshAll();
 }

@@ -12,6 +12,7 @@ import { redirect } from "next/navigation";
 import { Google } from "arctic";
 import { and, eq, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { redeemInvite } from "./friends";
 
 export const SESSION_COOKIE = "ml_session";
 const SESSION_DAYS = 30;
@@ -66,6 +67,8 @@ export type CurrentUser = {
     avatarUrl: string | null;
     role: "admin" | "member";
     canRequestPlex: boolean;
+    /** Who sees a rating this person gives, until they say otherwise for that title. */
+    ratingVisibility: "private" | "friends";
 };
 
 /**
@@ -85,6 +88,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
             avatarUrl: schema.users.avatarUrl,
             role: schema.users.role,
             canRequestPlex: schema.users.canRequestPlex,
+            ratingVisibility: schema.users.ratingVisibility,
             expiresAt: schema.sessions.expiresAt,
         })
         .from(schema.sessions)
@@ -109,6 +113,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
         avatarUrl: row.avatarUrl,
         role: row.role,
         canRequestPlex: row.canRequestPlex,
+        ratingVisibility: row.ratingVisibility,
     };
 });
 
@@ -118,33 +123,34 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
 
 export type GoogleProfile = { sub: string; email: string; name?: string; picture?: string };
 
-export type SignInResult = { ok: true; userId: string } | { ok: false; reason: "signups_closed" };
+export type SignInResult = { ok: true; userId: string } | { ok: false; reason: "invite_only" | "invite_over" };
 
 /**
  * Finds the user for a Google account: by Google id; failing that by email,
  * which is how people who came from Watchlist are joined to their migrated
- * library the first time they sign in; failing that, a new user in a household
- * of their own (unless SIGNUPS=closed).
+ * library the first time they sign in. Anyone else needs an invitation, and gets
+ * a household of their own. The only exception is ADMIN_EMAILS, so that a new
+ * installation has someone to send the first invitation.
+ *
+ * Someone who already has an account and signs in through an invitation becomes
+ * the sender's friend; one that is over does not stop them signing in.
  */
-export async function userForGoogleProfile(profile: GoogleProfile): Promise<SignInResult> {
+export async function userForGoogleProfile(profile: GoogleProfile, inviteToken?: string): Promise<SignInResult> {
     const email = profile.email.toLowerCase();
     const seen = { lastSeenAt: new Date(), ...(profile.picture ? { avatarUrl: profile.picture } : {}) };
 
     const [byGoogle] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.googleId, profile.sub)).limit(1);
-    if (byGoogle) {
-        await db.update(schema.users).set(seen).where(eq(schema.users.id, byGoogle.id));
-        return { ok: true, userId: byGoogle.id };
+    const [known] = byGoogle ? [byGoogle] : await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).limit(1);
+    if (known) {
+        await db.update(schema.users).set({ ...seen, googleId: profile.sub }).where(eq(schema.users.id, known.id));
+        if (inviteToken) await db.transaction((tx) => redeemInvite(tx, inviteToken, known.id));
+        return { ok: true, userId: known.id };
     }
-
-    const [byEmail] = await db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, email)).limit(1);
-    if (byEmail) {
-        await db.update(schema.users).set({ ...seen, googleId: profile.sub }).where(eq(schema.users.id, byEmail.id));
-        return { ok: true, userId: byEmail.id };
-    }
-
-    if ((process.env.SIGNUPS ?? "open").toLowerCase() === "closed") return { ok: false, reason: "signups_closed" };
 
     const admins = (process.env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase());
+    const isAdmin = admins.includes(email);
+    if (!inviteToken && !isAdmin) return { ok: false, reason: "invite_only" };
+
     const name = profile.name?.trim() || email.split("@")[0];
     const userId = await db.transaction(async (tx) => {
         const [household] = await tx.insert(schema.households).values({ name: `${name}'s household` }).returning({ id: schema.households.id });
@@ -154,13 +160,21 @@ export async function userForGoogleProfile(profile: GoogleProfile): Promise<Sign
             email,
             name,
             avatarUrl: profile.picture ?? null,
-            role: admins.includes(email) ? "admin" : "member",
+            role: isAdmin ? "admin" : "member",
             lastSeenAt: new Date(),
         }).returning({ id: schema.users.id });
+        // The account exists only if the invitation is good: otherwise nothing above is kept.
+        const invited = inviteToken ? await redeemInvite(tx, inviteToken, user.id) : false;
+        if (!invited && !isAdmin) throw new InviteOver();
         return user.id;
+    }).catch((error) => {
+        if (error instanceof InviteOver) return null;
+        throw error;
     });
-    return { ok: true, userId };
+    return userId ? { ok: true, userId } : { ok: false, reason: "invite_over" };
 }
+
+class InviteOver extends Error {}
 
 /**
  * The signed-in user, or a redirect to the sign-in page. Every signed-in page

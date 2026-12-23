@@ -30,11 +30,12 @@ function useActive() {
   return (href: string) => (href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`));
 }
 
-export function TopNav() {
+/** The tabs, and Friends, which on a phone is in the menu behind the avatar. */
+export function TopNav({ requests }: { requests: number }) {
   const active = useActive();
   return (
     <nav aria-label="Main" className="hidden flex-1 gap-1.5 md:flex">
-      {TABS.map((tab) => (
+      {[...TABS, { href: "/friends", label: "Friends" }].map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}
@@ -44,6 +45,12 @@ export function TopNav() {
           }`}
         >
           {tab.label}
+          {tab.href === "/friends" && requests > 0 && (
+            <span className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-on-accent">
+              {requests}
+              <span className="sr-only"> waiting for an answer</span>
+            </span>
+          )}
         </Link>
       ))}
     </nav>

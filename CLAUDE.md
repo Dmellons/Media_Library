@@ -26,6 +26,7 @@ own notes: this Next version differs from older ones, so check
   for Blu-rays and board games is a core use: scan, confirm the match, remember
   the barcode.
 - Steam imports marked "playing" were migrated as "in library, no status".
+- Sign-ups are by invitation only. `SIGNUPS` in `.env` is no longer read.
 - Only David is an admin (`ADMIN_EMAILS` in `.env`).
 
 ## How David likes to work
@@ -141,10 +142,14 @@ Done:
   says whether both services answer as expected. Tested against stand-ins and a
   fake camera only: not the real services, a real phone or a real model.
 
+- Friends and invitations (`/friends`, `/invite/[token]`, `lib/friends.ts`,
+  `app/friend-actions.ts`). Needs migration `0006_friends`: run `npm run db:migrate`
+  before restarting on this code. A friend may see shared ratings and nothing
+  else: read other people's ratings only through `sharedWith()`. Tested on
+  invented data with a stand-in for Google's sign-in, not the real one.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.
 - PS Plus has no official catalogue feed; the source is undecided (see `docs/plan.md`).
-- Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
-  invite-only). David has not said which he wants.
 - A security policy header (CSP) like Watchlist's has not been added here.

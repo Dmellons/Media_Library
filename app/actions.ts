@@ -11,6 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
+import { ratingColumns } from "@/lib/friends";
 import { readPlayers } from "@/lib/game-night";
 import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
 import { advance, canTrack, showProgress } from "@/lib/progress";
@@ -88,7 +89,23 @@ export async function setRating(form: FormData) {
     if (!title) return;
     const n = Number(text(form, "rating"));
     const rating = Number.isInteger(n) && n >= 1 && n <= 10 ? n : null;
-    await upsertEntry(user.id, title.id, { rating });
+    const { insert, update } = ratingColumns(user, rating);
+    await db
+        .insert(schema.entries)
+        .values({ userId: user.id, titleId: title.id, ...insert })
+        .onConflictDoUpdate({ target: [schema.entries.userId, schema.entries.titleId], set: { ...update, updatedAt: new Date() } });
+    refreshAll();
+}
+
+/** Lets friends see the rating of one title, or stops them. */
+export async function setRatingShared(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    await db
+        .update(schema.entries)
+        .set({ ratingVisibility: text(form, "shared") === "true" ? "friends" : "private" })
+        .where(and(eq(schema.entries.userId, user.id), eq(schema.entries.titleId, title.id)));
     refreshAll();
 }
 

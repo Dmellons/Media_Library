@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addCopy, removeCopy, removeEntry, removePlay, requestOnPlex, saveReview, setProgress, setRating, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
+import { addCopy, removeCopy, removeEntry, removePlay, requestOnPlex, saveReview, setProgress, setRating, setRatingShared, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
 import { AboutFacts, CastRow, RottenTomatoes, Screenshots, SeasonList, Trailers } from "@/components/about";
 import { PoweredByBgg } from "@/components/bgg";
 import { PlayForm } from "@/components/play-log";
@@ -12,6 +12,7 @@ import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, SectionTitle, ServiceBadges,
 import type { PlayParticipant } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
+import { friendRatings } from "@/lib/friends";
 import { andList, weightOf, winners } from "@/lib/game-night";
 import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, isReading, metaLine, onServices, runtimeLabel } from "@/lib/labels";
 import { showProgress } from "@/lib/progress";
@@ -63,13 +64,14 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   // Bring in anything the source has changed since yesterday before showing it.
   if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
 
-  const [{ entry, others, where, request }, household, seasons, psPlus, plays, guests] = await Promise.all([
+  const [{ entry, others, where, request }, household, seasons, psPlus, plays, guests, friends] = await Promise.all([
     titlePage(user, title.id),
     getHousehold(user.householdId),
     title.kind === "tv" ? titleSeasons(title.id) : [],
     title.kind === "video_game" && hasPsPlus(user),
     title.kind === "board_game" ? playsOf(user, title.id) : [],
     title.kind === "board_game" ? recentGuests(user) : [],
+    friendRatings(user, title.id),
   ]);
   const about = title.about ?? {};
   const services = subscriptionServices(where);
@@ -279,6 +281,14 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
             </form>
           </Sheet>
         </div>
+        {entry?.rating && (
+          <form action={setRatingShared} className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
+            {hidden}
+            <input type="hidden" name="shared" value={String(entry.ratingVisibility !== "friends")} />
+            <span>{entry.ratingVisibility === "friends" ? "Your friends can see your rating." : "Your friends can't see your rating."}</span>
+            <Submit className="min-h-11 text-ink underline">{entry.ratingVisibility === "friends" ? "Make it private" : "Share it"}</Submit>
+          </form>
+        )}
         {entry?.review && <p className={`${CARD} max-w-prose px-4 py-3 whitespace-pre-line text-ink-soft`}>{entry.review}</p>}
       </section>
 
@@ -370,6 +380,22 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
       )}
 
       {!ownedFirst && whereSection}
+
+      {friends.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>What friends gave it</SectionTitle>
+          <ul className={`${CARD} divide-y divide-line px-4`}>
+            {friends.map((f) => (
+              <li key={f.id}>
+                <Link href={`/friends/${f.id}`} className="flex min-h-12 items-center justify-between gap-4 py-2">
+                  <span className="min-w-0 truncate font-semibold">{f.name}</span>
+                  <span className="shrink-0 text-ink-soft">{f.rating} / 10</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {(title.overview || about.storyline) && (
         // A wide screen has the synopsis in the header, so there this holds only what is left.

@@ -8,6 +8,7 @@ export function parentOf(pathname: string): string | null {
     if (season) return season[0];
     if (pathname.startsWith("/title/")) return "/library";
     if (pathname.startsWith("/shelf/")) return "/shelf";
+    if (pathname.startsWith("/friends/")) return "/friends";
     if (pathname.startsWith("/settings/")) return "/settings";
     return "/";
 }

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Scanner } from "@/components/scanner";
 import { PageTitle } from "@/components/ui";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Scan" };
@@ -16,7 +17,7 @@ export default async function Scan() {
           Done
         </Link>
       </div>
-      <Scanner />
+      <Scanner covers={aiConfigured()} />
     </div>
   );
 }

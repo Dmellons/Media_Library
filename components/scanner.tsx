@@ -1,10 +1,10 @@
 "use client";
-// The barcode scanner: point the camera at a barcode (or type the digits),
-// confirm which title it is and its format, add it, and go straight on to the
-// next one, so a whole shelf goes in at one sitting.
+// The scan screen: point the camera at a barcode (or type the digits), or take
+// a photo of the cover, confirm which title it is and its format, add it, and
+// go straight on to the next one, so a whole shelf goes in at one sitting.
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { IScannerControls } from "@zxing/browser";
-import { saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
+import { coverLookup, saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
 import { kindOfFormat, normalizeBarcode, isIsbn, sameBox, type Format, type KindHint } from "@/lib/barcode";
 import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
@@ -21,10 +21,32 @@ const kindFor = (format: Format | null, looked: KindHint): KindHint => (format ?
 const EXTRA_DIGITS_MS = 700;
 /** The place a search of each kind is made, for saying that it could not be reached. */
 const SEARCHED_AT: Partial<Record<KindHint, string>> = { board_game: "BoardGameGeek", book: "Open Library", comic: "The comic search" };
+const justDone = (code: string) => ({ code, at: Date.now() });
 const keyOf = (c: Candidate) => `${c.source}:${c.kind}:${c.sourceId}`;
 
+type Mode = "barcode" | "cover";
+const INSTEAD: Record<Mode, string> = { barcode: "type the number under the bars", cover: "choose a photo" };
+
+/** The longest side of a photo sent to be read, in pixels: enough for small lettering, and quick to send. */
+const PHOTO_SIZE = 1280;
+
+/** A picture as a JPEG small enough to send. Null when the browser cannot make one. */
+async function toPhoto(source: CanvasImageSource, width: number, height: number): Promise<Blob | null> {
+  if (!width || !height) return null;
+  const scale = Math.min(1, PHOTO_SIZE / Math.max(width, height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  canvas.getContext("2d")?.drawImage(source, 0, 0, canvas.width, canvas.height);
+  for (const quality of [0.85, 0.6, 0.4]) {
+    const photo = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+    if (!photo || photo.size < 900_000) return photo;
+  }
+  return null;
+}
+
 /** `onCode` returns false to say "ignored, keep reading". */
-function Camera({ onCode }: { onCode: (code: string) => boolean }) {
+function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) => boolean; onPhoto: (photo: Blob | null) => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<"starting" | "on" | "denied" | "none">("starting");
   const sent = useRef(false);
@@ -76,17 +98,29 @@ function Camera({ onCode }: { onCode: (code: string) => boolean }) {
   }, [onCode]);
 
   return (
-    <div className="relative aspect-[4/3] w-full overflow-hidden rounded-xl bg-black md:aspect-video">
-      <video ref={video} muted playsInline className="h-full w-full object-cover" />
-      {state === "on" && <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-lg border-2 border-accent/80" />}
-      {state !== "on" && (
-        <p role="status" className="absolute inset-0 flex items-center justify-center p-6 text-center text-ink-soft">
-          {state === "starting"
-            ? "Starting the camera…"
-            : state === "denied"
-              ? "The camera is blocked for this site. Allow it in the browser's settings, or type the number under the bars below."
-              : "No camera is available here. Type the number under the bars below."}
-        </p>
+    <div className="flex flex-col gap-3">
+      <div className={`relative w-full overflow-hidden rounded-xl bg-black md:aspect-video ${mode === "cover" ? "h-[38dvh]" : "aspect-[4/3]"}`}>
+        {/* A photo is of the whole frame, so all of it shows while a cover is lined up. */}
+        <video ref={video} muted playsInline className={`h-full w-full ${mode === "cover" ? "object-contain" : "object-cover"}`} />
+        {state === "on" && mode === "barcode" && <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-lg border-2 border-accent/80" />}
+        {state !== "on" && (
+          <p role="status" className="absolute inset-0 flex items-center justify-center p-6 text-center text-ink-soft">
+            {state === "starting"
+              ? "Starting the camera…"
+              : state === "denied"
+                ? `The camera is blocked for this site. Allow it in the browser's settings, or ${INSTEAD[mode]} below.`
+                : `No camera is available here. You can ${INSTEAD[mode]} below.`}
+          </p>
+        )}
+      </div>
+      {state === "on" && mode === "cover" && (
+        <button
+          type="button"
+          onClick={async () => onPhoto(await toPhoto(video.current!, video.current!.videoWidth, video.current!.videoHeight))}
+          className={`${BUTTON_PRIMARY} min-h-12`}
+        >
+          Take photo
+        </button>
       )}
     </div>
   );
@@ -126,7 +160,13 @@ function ExtraDigits({ code, pending, onCode }: { code: string; pending: boolean
   );
 }
 
-export function Scanner() {
+/** `covers`: there is an AI server to read a photo of a cover. */
+export function Scanner({ covers }: { covers: boolean }) {
+  const [mode, setMode] = useState<Mode>("barcode");
+  /** A barcode that was not recognised, kept while its cover is photographed so the two are saved together. */
+  const [waiting, setWaiting] = useState<ScanResult | null>(null);
+  /** The photo being read or confirmed, as an address the page can show. */
+  const [photo, setPhoto] = useState<string | null>(null);
   const [scanning, setScanning] = useState(true);
   const [typed, setTyped] = useState("");
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -145,6 +185,19 @@ export function Scanner() {
   const latest = useRef(0);
   // The box just added is often still in front of the camera; don't read it again straight away.
   const finished = useRef<{ code: string; at: number } | null>(null);
+  // The camera keeps looking for barcodes, and must ignore them while a cover is being photographed.
+  const reading = useRef<Mode>("barcode");
+  const show = useCallback((r: ScanResult) => {
+    setResult(r);
+    setFormat(r.format);
+    setPlatform(r.platform);
+    setEdition(r.edition);
+    setLabel(r.query || r.rawTitle || "");
+    setSearch(r.query);
+    setSearched(null);
+    const pick = r.confirmed[0] ?? (r.clear ? r.candidates[0] : undefined);
+    setChoice(pick ? { type: "title", candidate: pick } : null);
+  }, []);
   const lookup = useCallback((code: string) => {
     const mine = ++latest.current;
     setScanning(false);
@@ -157,20 +210,13 @@ export function Scanner() {
         setScanning(true);
         return;
       }
-      setResult(r);
-      setFormat(r.format);
-      setPlatform(r.platform);
-      setEdition("");
-      setLabel(r.query || r.rawTitle || "");
-      setSearch(r.query);
-      setSearched(null);
-      const pick = r.confirmed[0] ?? (r.candidates.length === 1 ? r.candidates[0] : undefined);
-      setChoice(pick ? { type: "title", candidate: pick } : null);
+      show(r);
     });
-  }, []);
+  }, [show]);
 
   const fromCamera = useCallback(
     (code: string) => {
+      if (reading.current === "cover") return false;
       const last = finished.current;
       if (last && Date.now() - last.at < 5000 && sameBox(code, last.code)) return false;
       lookup(code);
@@ -179,6 +225,57 @@ export function Scanner() {
     [lookup],
   );
 
+  const switchTo = (next: Mode) => {
+    reading.current = next;
+    setMode(next);
+    setError(null);
+    if (next === "barcode") setWaiting(null);
+  };
+
+  /** Sends a photo to be read. Null means the browser could not make one. */
+  const readCover = (blob: Blob | null) => {
+    if (!blob) {
+      setError("That photo could not be used. Try another.");
+      return;
+    }
+    const mine = ++latest.current;
+    setPhoto(URL.createObjectURL(blob));
+    setScanning(false);
+    setError(null);
+    start(async () => {
+      const form = new FormData();
+      form.set("photo", blob, "cover.jpg");
+      const r = await coverLookup(form).catch(() => ({ error: "The photo could not be sent. Check the connection and try again." }));
+      if (mine !== latest.current) return;
+      if ("error" in r) {
+        setError(r.error);
+        setScanning(true);
+        setPhoto(null);
+        return;
+      }
+      show(waiting ? { ...r, code: waiting.code, alreadyOwned: waiting.alreadyOwned } : r);
+    });
+  };
+
+  const choosePhoto = async (file: File | undefined) => {
+    if (!file) return;
+    const picture = await createImageBitmap(file).catch(() => null);
+    readCover(picture && (await toPhoto(picture, picture.width, picture.height)));
+    picture?.close();
+  };
+
+  /** From a barcode nobody knows to the cover of the same box. */
+  const tryCover = () => {
+    setWaiting(result);
+    setResult(null);
+    setChoice(null);
+    setScanning(true);
+    switchTo("cover");
+  };
+
+  useEffect(() => () => {
+    if (photo) URL.revokeObjectURL(photo);
+  }, [photo]);
 
   useEffect(() => {
     if (result) firstChoice.current?.focus();
@@ -186,12 +283,14 @@ export function Scanner() {
 
   const reset = () => {
     latest.current++;
-    if (result) finished.current = { code: result.code, at: Date.now() };
+    if (result?.code) finished.current = justDone(result.code);
     setResult(null);
     setChoice(null);
     setTyped("");
-    setError(null);
+    setPhoto(null);
     setScanning(true);
+    // A cover photographed for a barcode was a detour: the next one starts with its barcode again.
+    switchTo(waiting ? "barcode" : mode);
   };
 
   const save = () => {
@@ -236,15 +335,52 @@ export function Scanner() {
     if (search.trim().length >= 2) searchFor(next);
   };
 
+  // The likely ones first, by what was scanned and not by what is picked, so that a tap moves nothing.
+  const formats = [...FORMATS].sort((a, b) => Number(kindOfFormat(b) === result?.kind) - Number(kindOfFormat(a) === result?.kind));
+  const owned = (choice?.type === "title" && choice.candidate.owned?.length ? choice.candidate.owned : result?.alreadyOwned) ?? [];
+
   const options = [...(result?.confirmed ?? []), ...(searched?.candidates ?? result?.candidates ?? [])].filter(
     (c, i, all) => all.findIndex((o) => keyOf(o) === keyOf(c)) === i,
   );
 
   return (
     <div className="flex flex-col gap-5">
-      {scanning && !pending && <Camera onCode={fromCamera} />}
+      {covers && !result && (
+        <div role="group" aria-label="What to scan" className="grid grid-cols-2 gap-1 rounded-[10px] bg-surface p-1">
+          {(["barcode", "cover"] as const).map((m) => (
+            <button
+              key={m}
+              type="button"
+              aria-pressed={mode === m}
+              disabled={pending}
+              onClick={() => switchTo(m)}
+              className={`min-h-11 rounded-lg font-medium ${mode === m ? "bg-accent text-on-accent" : "text-ink-soft"}`}
+            >
+              {m === "barcode" ? "Barcode" : "Cover"}
+            </button>
+          ))}
+        </div>
+      )}
+      {scanning && !pending && <Camera mode={mode} onCode={fromCamera} onPhoto={readCover} />}
 
-      {!result && (
+      {!result && !pending && mode === "cover" && (
+        <label className={`${BUTTON_QUIET} cursor-pointer focus-within:outline-2 focus-within:outline-accent`}>
+          Choose a photo
+          <input
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            onChange={(e) => {
+              choosePhoto(e.target.files?.[0]);
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
+
+      {waiting && !result && <p className="text-sm text-muted">Photograph the front of the box. Barcode {waiting.code} will be remembered with it.</p>}
+
+      {!result && mode === "barcode" && (
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -273,7 +409,13 @@ export function Scanner() {
         </form>
       )}
 
-      {pending && !result && <p role="status" className="text-muted">Looking it up…</p>}
+      {pending && !result && (
+        <div className="flex items-center gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
+          {photo && <img src={photo} alt="" className="h-28 rounded-lg" />}
+          <p role="status" className="text-muted">{mode === "cover" ? "Reading the cover…" : "Looking it up…"}</p>
+        </div>
+      )}
       {error && (
         <p role="alert" className={`${CARD} border border-line-strong px-4 py-3 text-sm`}>
           {error}
@@ -282,26 +424,43 @@ export function Scanner() {
 
       {result && (
         <section aria-label="Confirm the scan" className={`${CARD} flex flex-col gap-4 border border-accent p-4`}>
-          <p className="text-[13px] text-muted">
-            Scanned {result.code}
-            {result.confirmed.length
-              ? " · scanned here before"
-              : result.rawTitle
-                ? ` · the lookup returned “${result.rawTitle}”`
-                : result.lookupFailed
-                  ? " · the lookup service could not be reached"
-                  : " · the lookup service does not know this code"}
-          </p>
-          {result.alreadyOwned.length > 0 && (
+          {result.from === "cover" && (
+            <div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
+              {photo && <img src={photo} alt="Your photo" className="h-20 rounded-md" />}
+              <p className="text-[13px] text-muted">
+                The cover reads “{result.rawTitle}”
+                {result.code && ` · barcode ${result.code}`}
+              </p>
+            </div>
+          )}
+          {result.from === "barcode" && (
+            <p className="text-[13px] text-muted">
+              Scanned {result.code}
+              {result.confirmed.length
+                ? " · scanned here before"
+                : result.rawTitle
+                  ? ` · the lookup returned “${result.rawTitle}”`
+                  : result.lookupFailed
+                    ? " · the lookup service could not be reached"
+                    : " · the lookup service does not know this code"}
+            </p>
+          )}
+          {covers && result.from === "barcode" && result.confirmed.length === 0 && (
+            <button type="button" onClick={tryCover} disabled={pending} className={`${BUTTON_QUIET} self-start`}>
+              Photograph the cover instead
+            </button>
+          )}
+          {owned.length > 0 && (
             <p className="text-sm text-accent">
-              Already on your shelf as {result.alreadyOwned.join(", ")}. Adding it again adds a second copy.
+              Already on your shelf as {owned.join(", ")}. Adding it again adds a second copy.
             </p>
           )}
 
           {result.comic === "needs_metron" && (
             <p className="text-sm text-muted">Single comics are looked up at Metron, which is not connected yet. Save it with just a name and match it later from the Shelf.</p>
           )}
-          {result.comic === "needs_digits" && <ExtraDigits code={result.code} pending={pending} onCode={lookup} />}
+          {result.comic === "needs_digits" && result.code && <ExtraDigits code={result.code} pending={pending} onCode={lookup} />}
 
           <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 font-semibold">Which title is this?</legend>
@@ -381,7 +540,7 @@ export function Scanner() {
           <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 font-semibold">Format</legend>
             <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
-              {FORMATS.map((f) => (
+              {formats.map((f) => (
                 <button
                   key={f}
                   type="button"

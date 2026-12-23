@@ -45,6 +45,18 @@ const AI_ANSWER = '```json\n' + JSON.stringify({ suggestions: [
     { title: "Hollow Knight", type: "game", year: 2020, reason: "Lonely, beautiful and easy to play in short sittings." },
 ] }) + '\n```';
 
+/** What it "reads" on photos of covers, whatever they show: each in turn, then round again. */
+const COVERS = [
+    { title: "The Matrix", type: "movie", format: "4K Ultra HD", platform: "", year: 1999, edition: "Steelbook" },
+    { title: "Hades", type: "video_game", format: "", platform: "Nintendo Switch", year: null, edition: "" },
+    { title: "Wingspan", type: "board_game", format: "", platform: "", year: 2019, edition: "" },
+    { title: "" },
+    "blind",
+    { title: "The Glass Orchard", type: "book", format: "Paperback", year: 1998, edition: "", author: "Nora Example", number: "" },
+    { title: "Starfall", type: "comic", format: "Single issue", year: 2012, edition: "", author: "", number: "3" },
+];
+let cover = 0;
+
 const people = (n) => Array.from({ length: n }, (_, i) => ({ name: `Actor Number${i + 1}`, order: i, profile_path: i % 4 === 3 ? null : `/face${i}.jpg` }));
 const VIDEOS = { results: [{ site: "YouTube", type: "Trailer", official: true, name: "Official Trailer", key: "stand-in1" }, { site: "YouTube", type: "Teaser", official: true, name: "Teaser", key: "stand-in2" }] };
 const IMAGES = { backdrops: Array.from({ length: 4 }, (_, i) => ({ file_path: `/still${i}.jpg`, iso_639_1: null })) };
@@ -236,6 +248,14 @@ createServer(async (req, res) => {
         let body = "";
         for await (const chunk of req) body += chunk;
         const [system, user] = JSON.parse(body).messages;
+        if (Array.isArray(user.content)) {
+            const jpeg = Buffer.from(user.content.find((p) => p.type === "image_url").image_url.url.split(",")[1], "base64");
+            const answer = COVERS[process.env.COVER ?? cover++ % COVERS.length];
+            console.log(`--- cover: ${jpeg.length} bytes, answered ${JSON.stringify(answer)}`);
+            await new Promise((done) => setTimeout(done, 1500));
+            if (answer === "blind") return res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "image input is not supported" } }));
+            return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+        }
         console.log(`--- asked: ${user.content}\n${system.content}`);
         if (/break/i.test(user.content)) return res.writeHead(500).end();
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: AI_ANSWER } }] }));

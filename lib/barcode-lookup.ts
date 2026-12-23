@@ -5,7 +5,7 @@
 // kept in `barcode_titles` and every later scan of that code is instant and
 // needs no outside call.
 import "server-only";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { bggConfigured, searchBoardGames } from "./bgg";
@@ -32,11 +32,16 @@ export type Candidate = {
     posterUrl: string | null;
     /** What tells apart two of the same name: a book's author, or the year a comic's series began. */
     by?: string;
+    /** What the household's copies of it are called, where that was looked up (withOwned). */
+    owned?: string[];
 };
 
+/** What a scanned barcode, or a photo of a cover (lib/cover-lookup.ts), turned out to be. */
 export type ScanResult = {
-    code: string;
-    /** What the lookup service called the product, or null if it did not know the code. */
+    from: "barcode" | "cover";
+    /** Null for a cover. */
+    code: string | null;
+    /** What the lookup service called the product, or null if it did not know the code. For a cover, the title on it. */
     rawTitle: string | null;
     /** The lookup service could not be reached; nothing about the code is known. */
     lookupFailed: boolean;
@@ -44,11 +49,15 @@ export type ScanResult = {
     format: Format | null;
     /** The console, for a game disc or cartridge whose product name says. */
     platform: string | null;
+    /** The edition a cover names, such as "Steelbook". */
+    edition: string;
     query: string;
     /** Titles someone has confirmed for this code. Usually one; a box set has several. */
     confirmed: Candidate[];
     /** Search results for the product name, when nothing is confirmed yet. */
     candidates: Candidate[];
+    /** The first candidate is plainly the one, so it can be chosen in advance. */
+    clear: boolean;
     /** The search could not be made, so `candidates` says nothing. */
     searchFailed: boolean;
     /**
@@ -185,6 +194,17 @@ async function seriesByCode(code: string): Promise<CodeMatch | null> {
     }
 }
 
+/** The same candidates, each with the copies of it the household already has. */
+export async function withOwned(householdId: string, candidates: Candidate[]): Promise<Candidate[]> {
+    const ids = candidates.flatMap((c) => c.titleId ?? []);
+    if (ids.length === 0) return candidates;
+    const copies = await db
+        .select({ titleId: schema.copies.titleId, format: schema.copies.format, platform: schema.copies.platform })
+        .from(schema.copies)
+        .where(and(eq(schema.copies.householdId, householdId), inArray(schema.copies.titleId, ids)));
+    return candidates.map((c) => ({ ...c, owned: copies.filter((copy) => copy.titleId === c.titleId).map(copyLabel) }));
+}
+
 export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code: string): Promise<ScanResult> {
     const [confirmed, owned, [stored]] = await Promise.all([
         db
@@ -252,15 +272,18 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
     const search = confirmed.length ? { candidates: [], failed: false } : match ? { candidates: await withTitles(match.found), failed: false } : await candidatesFor(read.query, kind);
 
     return {
+        from: "barcode",
         code,
         rawTitle,
         lookupFailed: lookupFailed && !match,
         kind,
         format,
         platform: format && rawTitle ? platformFor(format, readConsole(`${rawTitle} ${category}`)) : null,
+        edition: "",
         query: read.query || (match?.name ?? ""),
         confirmed,
         candidates: search.candidates,
+        clear: search.candidates.length === 1,
         searchFailed: search.failed || direct === "failed",
         comic: kind !== "comic" || confirmed.length || isIsbn(code) ? null : !metronConfigured() ? "needs_metron" : bare ? "needs_digits" : null,
         alreadyOwned: owned.map(copyLabel),

@@ -32,7 +32,7 @@ Watchlist's `docs/jarvis-handover.md`; this page lists what is new or different.
 
 | Parameter | Default | Meaning |
 |-----------|---------|---------|
-| `type` | `video` | `video` (films and shows), `movie`, `tv`, `game`, `board_game` or `all` |
+| `type` | `video` | `video` (films and shows), `movie`, `tv`, `game`, `board_game`, `book`, `comic` or `all` |
 | `history` | `1` | `0` leaves out finished and dropped titles |
 | `library` | `0` | `1` adds `library`: titles with no status, such as games owned but not planned |
 | `user` | the default user | An email, a user id here, or the id from Watchlist |
@@ -60,7 +60,7 @@ Every field Jarvis read before is still there, with the same status words
 - `queue` holds only titles with a status. One with none counts as `in_library`
   and is listed under `library` when asked for.
 - `has_plex`, discs and subscriptions are the household's, not one person's.
-- `tmdb_type` and `tmdb_id` are null for games and board games. `source` and
+- `tmdb_type` and `tmdb_id` are null for everything but films and shows. `source` and
   `source_id` identify every title.
 
 New fields:

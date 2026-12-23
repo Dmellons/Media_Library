@@ -5,7 +5,7 @@
 // lib/barcode.ts, give it a line in TYPES here, a line in FORMATS if its format
 // is not the only one it comes in, and teach candidatesFor in
 // lib/barcode-lookup.ts to search for it. The prompt is built from TYPES.
-import { readConsole, type Format, type KindHint } from "./barcode";
+import { isPublisher, readConsole, type Format, type KindHint } from "./barcode";
 import { platformFor, type Kind } from "./labels";
 
 type CoverType = {
@@ -46,12 +46,13 @@ Answer with JSON only, in this form:
 
 type: ${TYPES.map((t) => `"${t.word}" is ${t.about}`).join("; ")}.
 title: the official title, as a catalogue lists it. Include a subtitle or number that is part of it. For a single issue of a comic, give only the name of the series. For a volume of manga or a collection, include the volume, as in "One Piece, Vol. 3". Leave out taglines, names of people, publishers, formats, editions and season numbers. If the lettering is unclear but you are sure what it is from the artwork, give that title.
-format: "4K", "Blu-ray" or "DVD" if the packaging shows it. For a book, "Hardcover" or "Paperback" if you can see which it is. For a comic, "Single issue" or "Graphic novel". Otherwise "".
-platform: the console a video game is for, such as "PlayStation 5", "Xbox Series X", "Nintendo Switch", otherwise "".
+format: "4K", "Blu-ray" or "DVD", only if that logo or word is printed on the cover in the photo. For a book, "Hardcover" or "Paperback" if you can see which it is. For a comic, "Single issue" or "Graphic novel". Otherwise "".
+platform: the console a video game is for, such as "PlayStation 5", "PlayStation 4", "Xbox Series X", "Nintendo Switch", only if its name or logo is printed on the cover in the photo, otherwise "". Knowing which consoles a game came out on is not a reason to fill this in.
 year: the year it first came out, only if it is printed or you are sure, otherwise null.
-edition: words such as "Steelbook", "Collector's Edition" or "Season 2" if they are printed, otherwise "".
+edition: words such as "Steelbook", "Collector's Edition" or "Season 2" if they are printed, otherwise "". A publisher is not an edition.
 author: who wrote a book, otherwise "".
 number: the issue number printed on a single issue of a comic, digits only, otherwise "".
+Many covers show no format, platform or edition. Leaving them "" is right then: a wrong one is worse than none.
 If you cannot tell what the title is, answer {"title": ""}. Never guess.`;
 
 export type CoverReading = {
@@ -101,6 +102,8 @@ export function parseCover(answer: string): CoverReading | "nothing" | null {
     const number = type.hint === "comic" && format !== "graphic_novel" ? (printed.match(/\d+/)?.[0].replace(/^0+(?=\d)/, "") ?? "") : "";
     if (number) format = "comic_issue";
 
+    // The model takes a publisher's name on a box for an edition, even when told not to.
+    const edition = words("edition", 200);
     const year = Number(item.year);
     return {
         title,
@@ -109,7 +112,7 @@ export function parseCover(answer: string): CoverReading | "nothing" | null {
         format,
         platform,
         year: Number.isInteger(year) && year > 1870 && year < 2200 ? year : null,
-        edition: words("edition", 200),
+        edition: isPublisher(edition) ? "" : edition,
         author: type.hint === "book" ? words("author", 80) : "",
         number,
     };

@@ -554,6 +554,9 @@ export function Scanner({ covers }: { covers: boolean }) {
 
           <fieldset className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 font-semibold">Format</legend>
+            {result.from === "cover" && result.format && result.kind !== "board_game" && (
+              <p className="text-sm text-muted">Read from the photo. Check that it matches the box.</p>
+            )}
             <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
               {formats.map((f) => (
                 <button

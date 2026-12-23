@@ -101,6 +101,9 @@ const PUBLISHERS =
     /\b(stonemaier( games)?|ravensburger|hasbro( gaming)?|mattel( games)?|asmodee|z-?man( games)?|days of wonder|fantasy flight( games)?|catan studios?|cmon|rio grande( games)?|czech games edition|gamewright|renegade( game studios)?|alderac( entertainment group)?|iello|space cowboys|repos production|next move( games)?|plan b games|pandasaurus( games)?|leder games|cephalofair( games)?|north star games|usaopoly|the op( games)?|spin master( games)?|buffalo games|parker brothers|milton bradley|lookout games|thames (&|and) kosmos|kosmos|floodgate games|bezier games|gamelyn games|flatout games|greater than games|roxley|restoration games)\b/gi;
 const SALES_TALK = /\b(ages? \d+( ?\+| (and|&) up)?|\d+ ?\+|(for )?\d+ ?(-|to) ?\d+ players?|\d+ players?|(for )?(adults?|kids|teens|families|family)( (and|&) (adults?|kids|teens|families|family))*|strategy|party|(board|card|dice) ?game|tabletop|new|sealed|(base|core) (game|set)|english( (edition|version))?|games?)\b/gi;
 
+/** Whether the text is a board game publisher's name and nothing more. */
+export const isPublisher = (text: string) => text.trim() !== "" && text.replace(PUBLISHERS, "").trim() === "";
+
 const tidy = (text: string) =>
     text
         .replace(/[™®©]/g, "")

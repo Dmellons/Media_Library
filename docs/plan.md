@@ -57,7 +57,10 @@ erDiagram
 subscriptions the household pays for. Replaces the `providers` value in account prefs.
 
 **friendship**: `user_id`, `friend_id`, `status` (`pending` / `accepted`).
-Controls who can see ratings shared with friends.
+Controls who can see ratings shared with friends. One row per pair.
+
+**invite**: `token`, `created_by`, `label`, `expires_at`, `used_at`, `used_by`.
+A link that lets one new person sign up. Only admins make them.
 
 ### Titles
 
@@ -95,7 +98,8 @@ Music would be added the same way.
 | `status` | `queued`, `in_progress`, `paused`, `finished`, `dropped`, or empty for "in my library, no plans" |
 | `rating` | 1 to 10 |
 | `review`, `tags`, `is_favorite`, `notes` | |
-| `rating_visibility` | `private` or `friends`. Replaces the separate Ratings copy |
+| `rating_visibility` | `private` or `friends`. Replaces the separate Ratings copy. A first rating takes it from `user.rating_visibility` |
+| `rated_at` | When the rating was last given |
 | `season`, `episode` | Progress for shows |
 | `started_at`, `finished_at`, `times_finished` | |
 | `added_at`, `updated_at` | |

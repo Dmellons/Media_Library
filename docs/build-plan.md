@@ -15,6 +15,7 @@ is built, what is next, and what each remaining piece is waiting on.
 | Season (`/title/…/season/…`) | Every episode with its date and length; open one for the still, synopsis, director, writers, guests and "Watched up to here". |
 | Discover (`/discover`) | One search over TMDB and IGDB showing Owned and Streaming on / Included with; add to queue. Below it, suggestions: a "For you" list, and a box to ask the household's AI server for something. |
 | Shelf (`/shelf`) | The household's copies by section, with a player-count filter for board games. |
+| Friends (`/friends`) | Requests, friends and their latest ratings, who sees yours, and invitations (admins). In the menu behind the avatar on a phone. |
 | Settings (`/settings`) | The household's services, name and country; sign out. Admins also get Plex (`/settings/plex`). |
 
 Behind them: `lib/catalog.ts` creates and refreshes titles and writes
@@ -86,7 +87,15 @@ Decisions made while building, easy to change:
    has its name; the rest wait for a person to choose. Running an import again
    adds only what is new. Tried only against `scripts/fake-tmdb.mjs`, not yet
    against the real stores.
-6. **Friends and shared ratings.**
+6. **Friends and shared ratings: built** (`/friends`, `lib/friends.ts`). Friends
+   see the ratings a person shares and nothing else, on the title page, on the
+   friend's own page and in a list of the latest. Ratings are private until
+   shared: all at once on Friends, which also covers later ones, or one at a time
+   on the title page. People with an account are added by email and must accept.
+   Friendship is between two people, not two households. Sign-ups are by
+   invitation: an admin makes a link on Friends that works once, for 14 days, and
+   makes the two friends. Existing accounts are unaffected. Still to do: friends'
+   ratings in the suggestions, and inviting somebody into your own household.
 7. **The read API for Jarvis: built** (`GET /api/read/watchlist`, `docs/read-api.md`).
    It answers in the format of Watchlist's read API, so Jarvis needs only a new
    address and token. The security policy header is built too (`proxy.ts`).
@@ -107,4 +116,3 @@ Decisions made while building, easy to change:
 - `AI_SERVER_URL` in `.env` for "Ask for something" (Watchlist fell back to a built-in address; this app has none, and hides the box without it).
 - `OMDB_API_KEY` in `.env` for Rotten Tomatoes scores (free, 1,000 reads a day: omdbapi.com/apikey.aspx).
 - Which Paramount service the household has: untick "Provider 531" in Settings and pick the right one from the list.
-- Whether sign-ups stay open.

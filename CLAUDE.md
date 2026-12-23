@@ -26,6 +26,7 @@ own notes: this Next version differs from older ones, so check
   for Blu-rays and board games is a core use: scan, confirm the match, remember
   the barcode.
 - Steam imports marked "playing" were migrated as "in library, no status".
+- Sign-ups are by invitation only. `SIGNUPS` in `.env` is no longer read.
 - Only David is an admin (`ADMIN_EMAILS` in `.env`).
 
 ## How David likes to work
@@ -145,6 +146,12 @@ Done:
   must render on request, never at build time. Loading anything but images from a
   new site needs a line in `lib/content-policy.ts`. No migration. Tested in
   Chromium with stand-ins, not yet behind Cloudflare or on a real iPhone.
+
+- Friends and invitations (`/friends`, `/invite/[token]`, `lib/friends.ts`,
+  `app/friend-actions.ts`). Needs migration `0006_friends`: run `npm run db:migrate`
+  before restarting on this code. A friend may see shared ratings and nothing
+  else: read other people's ratings only through `sharedWith()`. Tested on
+  invented data with a stand-in for Google's sign-in, not the real one.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

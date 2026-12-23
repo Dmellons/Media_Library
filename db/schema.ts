@@ -116,6 +116,8 @@ export const users = pgTable(
         role: userRole("role").notNull().default("member"),
         canRequestPlex: boolean("can_request_plex").notNull().default(false),
         steamId: text("steam_id"),
+        /** Who sees a title's rating when this person first gives one. Each rating can then be changed by itself. */
+        ratingVisibility: ratingVisibility("rating_visibility").notNull().default("private"),
         /** The id this account had in the old Appwrite-based Watchlist, if any. */
         legacyId: text("legacy_id"),
         createdAt: createdAt(),
@@ -143,6 +145,10 @@ export const sessions = pgTable(
     (t) => [index("sessions_user_idx").on(t.userId)],
 );
 
+/**
+ * One row for each pair of people. `userId` asked, `friendId` was asked; once it
+ * is accepted, the order means nothing.
+ */
 export const friendships = pgTable(
     "friendships",
     {
@@ -151,7 +157,33 @@ export const friendships = pgTable(
         status: friendshipStatus("status").notNull().default("pending"),
         createdAt: createdAt(),
     },
-    (t) => [primaryKey({ columns: [t.userId, t.friendId] })],
+    (t) => [
+        primaryKey({ columns: [t.userId, t.friendId] }),
+        // Two people who ask each other still share one row.
+        uniqueIndex("friendships_pair_unique").on(sql`least(${t.userId}, ${t.friendId})`, sql`greatest(${t.userId}, ${t.friendId})`),
+        index("friendships_friend_idx").on(t.friendId),
+    ],
+);
+
+/**
+ * A link that lets one new person sign up, and makes them a friend of whoever
+ * sent it. The token is kept as it is, unlike a session's, so that the link can
+ * be shown again: all it can do is create one new, empty account.
+ */
+export const invites = pgTable(
+    "invites",
+    {
+        id: id(),
+        token: text("token").notNull(),
+        createdBy: uuid("created_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+        /** Who it is for, in the sender's words. */
+        label: text("label"),
+        createdAt: createdAt(),
+        expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+        usedAt: timestamp("used_at", { withTimezone: true }),
+        usedBy: uuid("used_by").references(() => users.id, { onDelete: "set null" }),
+    },
+    (t) => [uniqueIndex("invites_token_unique").on(t.token), index("invites_created_by_idx").on(t.createdBy)],
 );
 
 // ---------------------------------------------------------------------------
@@ -349,6 +381,8 @@ export const entries = pgTable(
         status: entryStatus("status"),
         /** 1 to 10. */
         rating: integer("rating"),
+        /** When the rating was last given or changed. Empty for ratings from before this was kept. */
+        ratedAt: timestamp("rated_at", { withTimezone: true }),
         ratingVisibility: ratingVisibility("rating_visibility").notNull().default("private"),
         review: text("review"),
         notes: text("notes"),

@@ -9,7 +9,8 @@ const ERRORS: Record<string, string> = {
   expired: "That sign-in attempt expired. Please try again.",
   google: "Google could not complete the sign-in. Please try again.",
   unverified: "Your Google account's email address is not verified.",
-  signups_closed: "This library is invite-only, and that Google account has not been invited.",
+  invite_only: "This library is invite-only, and that Google account has no account here. Ask for an invitation link and open it on this device.",
+  invite_over: "That invitation has expired or was already used. Ask for a new one.",
 };
 
 export default async function SignIn({ searchParams }: PageProps<"/signin">) {

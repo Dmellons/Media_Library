@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { colorsOf, contrast, inkOn, pickColors, themeFor } from "./palette";
+import { NIGHT, colorsOf, contrast, inkOn, pickColors, themeFor } from "./palette";
 
 const pixels = (...runs: [count: number, rgb: number[]][]) => Uint8Array.from(runs.flatMap(([count, rgb]) => Array.from({ length: count }, () => rgb).flat()));
 
 test("text is readable on a page tinted with any colour", () => {
+    const themes = [NIGHT];
     const steps = ["00", "44", "88", "cc", "ff"];
-    for (const r of steps) for (const g of steps) for (const b of steps) {
-        const t = themeFor(`#${r}${g}${b}`);
+    for (const r of steps) for (const g of steps) for (const b of steps) themes.push(themeFor(`#${r}${g}${b}`));
+    for (const t of themes) {
         for (const ground of [t["--color-ground"], t["--color-surface"], t["--color-raised"]]) {
             for (const text of ["#f7f2ea", t["--color-ink-soft"], t["--color-muted"], t["--color-accent"]]) {
-                assert.ok(contrast(text, ground) >= 4.5, `${text} on ${ground} for #${r}${g}${b}`);
+                assert.ok(contrast(text, ground) >= 4.5, `${text} on ${ground}`);
             }
         }
         assert.ok(contrast(t["--color-on-accent"], t["--color-accent"]) >= 4.5);

@@ -99,6 +99,9 @@ Done:
   `scripts/fake-plex.mjs` only, not yet the real server.
   A title on Plex lists it first under "Streaming on" (`PLEX_SERVICE` in
   `lib/queries.ts`); TMDB's own "Plex" is shown as "Plex free channels".
+  Tonight lists what was added in the last 30 days (`newOnPlex` in `lib/queries.ts`),
+  by the date Plex gives, so it is as fresh as the last sync, and a show counts when it
+  first arrives, not for each new episode.
 - Game import at `/shelf/import` (`components/game-import.tsx`,
   `app/import-actions.ts`, `lib/game-import.ts`, `lib/stores.ts`,
   `lib/game-names.ts`): Steam, PlayStation, a pasted Xbox order history, or a
@@ -158,8 +161,11 @@ Done:
 
 - The dark "shelf" design, chosen by David: heavy Libre Franklin headings, thin
   rules, underlined tabs (`tab`) rather than pills, one dark theme (tokens in
-  `app/globals.css`). Tonight and title pages take their colour from the poster
-  (`lib/palette.ts`, `components/tint.tsx`); the server reads it from the smallest
+  `app/globals.css`). The Library is a grid of covers. Title and season pages
+  take their colour from the poster (`lib/palette.ts`, `components/tint.tsx`), but
+  Tonight has a look of its own (`NIGHT` in `lib/palette.ts`, `components/tonight.tsx`):
+  a midnight-blue room, the pick on a walnut ledge under a lamp, and only a glow of its
+  colour, because David disliked a whole red page there. The server reads it from the smallest
   poster once and saves it (`lib/poster-colors.ts`, `titles.poster_colors`). The
   Shelf stands everything on planks (`components/bookcase.tsx`) with drawn spines
   (`lib/spine.ts`); pressing one pulls it out, and `/shelf?pull=<title id>` does so

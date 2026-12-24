@@ -8,7 +8,7 @@ is built, what is next, and what each remaining piece is waiting on.
 | Screen | What it does |
 |--------|--------------|
 | Shell | Header and four tabs. On a phone the tabs are a bottom bar with Search in the middle, the header has a back button, and the avatar opens a menu: scan, import, settings, Plex, sign out. |
-| Tonight (`/`) | Queued titles on the household's services, shelf or Plex; "Just me" or everyone; Up next with a Watched button; changes on your services. |
+| Tonight (`/`) | Queued titles on the household's services, shelf or Plex; "Just me" or everyone; Up next with a Watched button; what is new to Plex in the last month; changes on your services. |
 | Library (`/library`) | Your entries by status, kind, search and sort, with where each one is. |
 | Title (`/title/…`) | Status, rating, favourite, note, show progress, where to watch, copies, Plex request, what the rest of the household thinks. A game shows where the household owns it first, above the status. |
 | Title, the rest | Rotten Tomatoes score by the name (films, some shows), trailers that play in place, screenshots, seasons, cast (each opens a Google search), and a table of details: studio, network, developer, publisher, dates, age rating, scores, time to finish. |

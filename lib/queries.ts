@@ -317,6 +317,17 @@ export async function upNext(viewer: Viewer): Promise<UpNextRow[]> {
     }));
 }
 
+/** What reached the household's Plex server lately, newest first, whether or not anybody tracks it. */
+export async function newOnPlex(viewer: Viewer, days = 30, limit = 20) {
+    return db
+        .select({ ...titleColumns, source: schema.titles.source, refreshedAt: schema.titles.refreshedAt, about: schema.titles.about, addedAt: sql<Date>`${schema.plexItems.addedAt}`.mapWith(schema.plexItems.addedAt) })
+        .from(schema.plexItems)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.plexItems.titleId))
+        .where(and(eq(schema.plexItems.householdId, viewer.householdId), gt(schema.plexItems.addedAt, sql`now() - make_interval(days => ${days})`)))
+        .orderBy(desc(schema.plexItems.addedAt), schema.titles.name)
+        .limit(limit);
+}
+
 export type ServiceChange = { titleId: string; name: string; provider: string; change: "added" | "removed"; at: Date; status: Status | null };
 
 /** Recent arrivals and departures on the household's own services, for titles the viewer tracks. */

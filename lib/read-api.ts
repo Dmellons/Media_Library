@@ -64,9 +64,9 @@ export const flag = (value: string | null, fallback: boolean) => (value === null
 // The answer
 // ---------------------------------------------------------------------------
 
-const KIND_WORDS = { movie: "movie", tv: "tv", video_game: "game", board_game: "board_game", book: "book", comic: "comic" } as const;
+export const KIND_WORDS = { movie: "movie", tv: "tv", video_game: "game", board_game: "board_game", book: "book", comic: "comic" } as const;
 
-const STATUS_WORDS = {
+export const STATUS_WORDS = {
     queued: "want_to_watch",
     in_progress: "watching",
     paused: "on_hold",

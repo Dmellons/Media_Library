@@ -18,6 +18,7 @@ const KINDS = {
     photo: { table: "photos", owner: "household_id" },
     play: { table: "plays", owner: "household_id" },
     thing: { table: "things", owner: "household_id" },
+    rulebook: { table: "rulebooks", owner: "household_id" },
 } as const;
 export type RemovalKind = keyof typeof KINDS;
 

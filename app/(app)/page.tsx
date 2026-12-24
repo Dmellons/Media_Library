@@ -13,7 +13,7 @@ import { KIND_LABELS, dateLabel } from "@/lib/labels";
 import { isMood, MOOD_KEYS, MOODS } from "@/lib/moods";
 import { NIGHT, colorsOf } from "@/lib/palette";
 import { readColorsLater, withColors } from "@/lib/poster-colors";
-import { getHousehold, newOnPlex, serviceChanges, subscriptionServices, tonightPicks, upNext } from "@/lib/queries";
+import { getHousehold, newOnPlex, picksForAll, serviceChanges, subscriptionServices, tonightPicks, upNext, type TonightPick } from "@/lib/queries";
 import { SLOTS, lengthLine, slotOf, startFrom } from "@/lib/tonight";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -30,7 +30,15 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
   const together = shared && params.who === "us";
   const mood = isMood(params.mood) || params.mood === "easy" ? params.mood : null;
 
-  const [{ picks: ready, queued }, next, changes, arrivals] = await Promise.all([tonightPicks(user, together), upNext(user), serviceChanges(user), household.hasPlex ? newOnPlex(user) : []]);
+  const [{ picks: agreed, queued }, others, next, changes, arrivals] = await Promise.all([
+    tonightPicks(user, together),
+    together ? picksForAll(user) : [],
+    upNext(user),
+    serviceChanges(user),
+    household.hasPlex ? newOnPlex(user) : [],
+  ]);
+  // What everybody has queued comes first, then what one of them has and the others should like.
+  const ready: (TonightPick & { queuedBy?: string })[] = [...agreed, ...others];
   readDetailsLater(arrivals);
 
   const feels = (t: (typeof ready)[number], m: string) => (m === "easy" ? t.easy : t.moods.some((x) => x === m));
@@ -58,6 +66,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
       color: colorsOf(t).tint,
       where: startFrom(t.where.copies, subscriptionServices(t.where)),
       length: lengthLine(t),
+      queuedBy: t.queuedBy,
     },
   }));
   const groups = SLOTS.map(([slot, name]) => ({ slot, name, picks: all.filter((t) => t.slot === slot).map((t) => t.pick) })).filter((g) => g.picks.length > 0);
@@ -206,7 +215,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
           <Empty>
             {queued === 0 ? (
               together ? (
-                <>Nothing is in everyone&apos;s queue yet. Queue the same title and it shows up here.</>
+                <>Nothing is in everyone&apos;s queue yet, and nothing in one queue looks right for all of you.</>
               ) : (
                 <>
                   Your queue is empty.{" "}

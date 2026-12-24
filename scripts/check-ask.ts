@@ -7,6 +7,8 @@ import { askModel } from "../lib/ai";
 import { filterFormat, filterPrompt, PICK_FORMAT, PICK_PROMPT, pickLine, readFilter, readPicks, type AskFilter, type AskRow } from "../lib/ask";
 import { MOOD_FORMAT, MOOD_PROMPT, moodQuestion, parseMoods, type Mood } from "../lib/moods";
 import { HAPPENED_FORMAT, happenedPrompt, readHappened, type Happening } from "../lib/happened";
+import { readRecap, RECAP_FORMAT, RECAP_PROMPT } from "../lib/recap";
+import { readRulesAnswer, RULES_FORMAT, RULES_PROMPT, rulesQuestion, type BookPage, type RulesAnswer } from "../lib/rules";
 import { readJson } from "../lib/read-json";
 
 const GENRES = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery", "Party Game", "Role-playing (RPG)", "Romance", "Science Fiction", "Strategy", "Thriller"];
@@ -50,6 +52,19 @@ async function timed(what: string, work: () => Promise<string>) {
     console.log(`${((Date.now() - started) / 1000).toFixed(1)} s  ${what}: ${result}`);
 }
 
+// An invented game, with one rule that real games of its kind do not have.
+const RULEBOOK = [
+    "Setup. Give each player seven cards and place the lantern in the middle of the table.",
+    "Your turn. Draw two cards, then play one. You may trade cards with other players only while you hold the lantern.",
+    "End of the game. When the deck runs out, everybody plays one last turn. The player with the fewest cards wins. If two are level, they share the win.",
+].map((text, i): BookPage => ({ rulebookId: "r", book: "Lanterns", page: i + 1, text }));
+const RULES: [string, (a: RulesAnswer) => boolean][] = [
+    ["Can I trade cards whenever I like?", (a) => a.found && /^no/i.test(a.answer) && a.quotes[0]?.page === 2],
+    ["Who wins a tie?", (a) => a.found && /share/i.test(a.answer) && a.quotes[0]?.page === 3],
+    ["Can we play with teams?", (a) => !a.found],
+];
+const STORY = "Season 1, episode 1: Mara takes over her late father's lighthouse and finds his logbook has a page torn out.\nSeason 1, episode 2: Mara learns that her brother Tom has the missing page. He refuses to show it and leaves on the night ferry.";
+
 async function main() {
     if (!process.env.AI_SERVER_URL) throw new Error("AI_SERVER_URL is not set in .env.");
     const prompt = filterPrompt(GENRES, new Date().getFullYear());
@@ -78,13 +93,26 @@ async function main() {
             return `${right ? "right" : `MISSED ${mood}`}, ${labels?.moods.join(", ")} (${labels?.attention})`;
         });
     }
+    for (const [question, right] of RULES) {
+        await timed(`Rules: ${question}`, async () => {
+            const a = readRulesAnswer(readJson(await askModel(RULES_PROMPT, rulesQuestion(question, RULEBOOK), { format: RULES_FORMAT, maxTokens: 700, temperature: 0 })), RULEBOOK);
+            if (a && right(a)) return `right: ${a.answer}`;
+            wrong++;
+            return `MISSED in ${JSON.stringify(a)}`;
+        });
+    }
+    await timed("Where were we?", async () => {
+        const r = readRecap(readJson(await askModel(RECAP_PROMPT, STORY, { format: RECAP_FORMAT, maxTokens: 700, temperature: 0.2 })));
+        if (!r || !/mara/i.test(r.recap) || !/tom|brother/i.test(`${r.recap} ${r.last}`)) wrong++;
+        return r ? `${r.recap} / ${r.last}` : "nothing";
+    });
     const rows = MOODS.map(([t]): AskRow & { overview: string | null } => ({ ...t, id: t.name, kind: "movie", runtimeMinutes: 95, details: {}, moods: [], attention: null, status: null, rating: null, isFavorite: false, others: [], owned: true, ready: true }));
     await timed("Choosing something silly", async () => {
         const picks = readPicks(readJson(await askModel(PICK_PROMPT, `They asked: something silly\n\n${rows.map(pickLine).join("\n")}`, { format: PICK_FORMAT, maxTokens: 700, temperature: 0.3 })), rows.length);
         if (rows[picks[0]?.at]?.name !== "Airplane!") wrong++;
         return picks.map((p) => `${rows[p.at].name} (${p.reason})`).join("; ") || "nothing";
     });
-    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${QUESTIONS.length + HAPPENED.length + MOODS.length + 1} were not right.`);
+    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${QUESTIONS.length + HAPPENED.length + MOODS.length + RULES.length + 2} were not right.`);
     if (wrong > 0) process.exitCode = 1;
 }
 

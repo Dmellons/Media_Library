@@ -252,6 +252,23 @@ Done:
 - In a query on one table Drizzle writes columns without the table's name, so a raw subquery
   that points back at the outer table must name it by hand (`photoIds` in `lib/things.ts`).
 
+- Board games from BoardGameGeek at `/shelf/import/board-games` (`lib/bgg-import.ts`): the games
+  somebody marked as owned there and their plays, a page at a time. `plays.bgg_play_id` keeps a play
+  from coming in twice, and a play already here for the same game and day counts as the same one.
+  Needs migration `0013_bgg_import_and_rulebooks`: run `npm run db:migrate` before restarting on this code.
+- Rules (`lib/rules.ts`, `lib/rulebooks.ts`, `components/rulebook.tsx`): the browser reads the words
+  out of the PDF (`pdfjs-dist`, run `npm ci`) and only those are stored. The model must quote the page, and a quote that
+  is not on a page is dropped. A long book is cut to its likeliest pages first.
+- "Where were we?" (`lib/recap.ts`): the model gets only descriptions of episodes the person has
+  watched, never the show's name, so that it cannot give anything away. Keep it so.
+- "Both of us" on Tonight adds films and shows from one person's queue that suit everybody
+  (`picksForAll` in `lib/queries.ts`, `suitEveryone` in `lib/taste.ts`), saying whose queue.
+- Jarvis can queue a title and mark one watched with `POST /api/write/watchlist` (`lib/write-api.ts`,
+  `lib/write-request.ts`, `docs/read-api.md`), for the default user only. Off until `WRITE_API_TOKEN`
+  is in `.env`; it must differ from `READ_API_TOKEN`. It never removes anything or moves a show back.
+- The site's buttons and Jarvis share `lib/entries.ts` for changes of status and progress.
+- Search by meaning was planned but not built: the AI server gives no embeddings (501) and web1's Postgres has no pgvector.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

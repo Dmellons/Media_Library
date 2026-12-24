@@ -8,11 +8,13 @@ import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql, t
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
+import { andList } from "./game-night";
 import { copyLabel, metaLine, STATUS_LABELS, today, type Kind, type Source, type Scope, type Status } from "./labels";
 import { moodsOf, type Mood } from "./moods";
 import type { PosterColors } from "./palette";
 import { standing, type SeasonDates, type Standing } from "./progress";
 import type { ReadEntry } from "./read-api";
+import { genreTaste, suitEveryone } from "./taste";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
 
@@ -294,6 +296,40 @@ export async function tonightPicks(viewer: Viewer, together: boolean): Promise<{
     return { picks, queued: rows.length };
 }
 
+/**
+ * Films and shows only some of the household have queued, that can be started
+ * now and suit everyone, best first. One that anybody has started, finished or
+ * given up on is left out.
+ */
+export async function picksForAll(viewer: Viewer, most = 12): Promise<(TonightPick & { queuedBy: string })[]> {
+    const { titles: t, entries: e } = schema;
+    const { members } = await getHousehold(viewer.householdId);
+    const library = await db
+        .select({ userId: e.userId, titleId: t.id, kind: t.kind, source: t.source, sourceId: t.sourceId, name: t.name, genres: t.genres, status: e.status, rating: e.rating, isFavorite: e.isFavorite })
+        .from(e)
+        .innerJoin(t, eq(t.id, e.titleId))
+        .where(inArray(e.userId, members.map((m) => m.id)));
+    const tastes = members.map((m) => genreTaste(library.filter((r) => r.userId === m.id)));
+    const byTitle = new Map<string, typeof library>();
+    for (const r of library) if (r.kind === "movie" || r.kind === "tv") byTitle.set(r.titleId, [...(byTitle.get(r.titleId) ?? []), r]);
+    const wanted = [...byTitle.values()].flatMap((rows) => {
+        const queued = rows.filter((r) => r.status === "queued");
+        const open = rows.every((r) => (r.status === "queued" || r.status === null) && (r.rating ?? 10) > 4);
+        return open && queued.length > 0 && queued.length < members.length ? [{ ...rows[0], by: queued.map((r) => r.userId) }] : [];
+    });
+    const where = await whereFor(viewer, wanted.map((r) => r.titleId));
+    const chosen = suitEveryone(wanted.filter((r) => availableNow(where.get(r.titleId) ?? EMPTY)), tastes).slice(0, most);
+    if (chosen.length === 0) return [];
+    const rows = await db.select({ ...titleColumns, labels: t.moods }).from(t).where(inArray(t.id, chosen.map((c) => c.titleId)));
+    return chosen.flatMap((c) => {
+        const row = rows.find((r) => r.id === c.titleId);
+        if (!row) return [];
+        const { labels, ...title } = row;
+        const names = c.by.map((id) => (id === viewer.id ? "your" : `${firstName(members.find((m) => m.id === id)!.name)}'s`));
+        return [{ ...title, moods: moodsOf(null, labels), easy: labels?.attention === "easy", where: where.get(c.titleId) ?? EMPTY, queuedBy: `In ${andList(names)} queue` }];
+    });
+}
+
 export type UpNextRow = {
     id: string;
     kind: Kind;
@@ -434,6 +470,7 @@ export async function titleSeasons(titleId: string) {
         .select({
             number: schema.seasons.number,
             name: schema.seasons.name,
+            overview: schema.seasons.overview,
             airDate: schema.seasons.airDate,
             posterUrl: schema.seasons.posterUrl,
             episodeCount: schema.seasons.episodeCount,

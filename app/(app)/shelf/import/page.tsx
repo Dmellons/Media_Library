@@ -5,6 +5,7 @@ import { GameImport } from "@/components/game-import";
 import { PageTitle } from "@/components/ui";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
+import { bggConfigured } from "@/lib/bgg";
 
 export const metadata: Metadata = { title: "Import games" };
 
@@ -19,6 +20,15 @@ export default async function ImportGames() {
           Done
         </Link>
       </div>
+      {bggConfigured() && (
+        <p className="text-ink-soft">
+          For board games,{" "}
+          <Link href="/shelf/import/board-games" className="inline-flex min-h-11 items-center text-accent underline">
+            bring them in from BoardGameGeek
+          </Link>
+          .
+        </p>
+      )}
       <GameImport steamId={row?.steamId ?? null} />
     </div>
   );

@@ -4,6 +4,7 @@ import { PickOne } from "@/components/pick-one";
 import { Poster } from "@/components/poster";
 import { CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { bggConfigured } from "@/lib/bgg";
 import { forTonight, type NightFilter, type Weight } from "@/lib/game-night";
 import { dateLabel, playersLabel, playTimeLabel } from "@/lib/labels";
 import { getHousehold, ownedBoardGames } from "@/lib/queries";
@@ -101,6 +102,14 @@ export default async function GameNight({ searchParams }: PageProps<"/shelf/game
               <Link href="/shelf/scan" className="text-accent underline">
                 Scan one to add it
               </Link>
+              {bggConfigured() && (
+                <>
+                  , or{" "}
+                  <Link href="/shelf/import/board-games" className="text-accent underline">
+                    bring them in from BoardGameGeek
+                  </Link>
+                </>
+              )}
               .
             </>
           )}

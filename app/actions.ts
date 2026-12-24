@@ -11,6 +11,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { requireUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
+import { statusPatch, upsertEntry, watchedTo, watchNext } from "@/lib/entries";
 import { ratingColumns } from "@/lib/friends";
 import { readPlayers } from "@/lib/game-night";
 import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
@@ -18,7 +19,7 @@ import { isMood, MOST_MOODS } from "@/lib/moods";
 import { canTrack, isFinishedAt } from "@/lib/progress";
 import { plexConfigured } from "@/lib/plex";
 import { beginPlexSync, finishPlexSync } from "@/lib/plex-sync";
-import { copyName, getCopy, getHousehold, getTitle, showPosition, showStanding } from "@/lib/queries";
+import { copyName, getCopy, getHousehold, getTitle } from "@/lib/queries";
 import { forgetRemoval, removeWithUndo, undoRemoval } from "@/lib/undo";
 
 const text = (form: FormData, name: string) => {
@@ -32,35 +33,6 @@ const parseStatus = (raw: string): Status | null => (STATUSES.includes(raw as St
 
 /** Every screen shows library state, so a change anywhere refreshes them all. */
 const refreshAll = () => revalidatePath("/", "layout");
-
-type EntryPatch = Partial<typeof schema.entries.$inferInsert>;
-
-/** Creates the person's entry for a title if there is none, then applies the patch. */
-async function upsertEntry(userId: string, titleId: string, patch: EntryPatch) {
-    await db
-        .insert(schema.entries)
-        .values({ userId, titleId, ...patch })
-        .onConflictDoUpdate({
-            target: [schema.entries.userId, schema.entries.titleId],
-            set: { ...patch, updatedAt: new Date() },
-        });
-}
-
-/** The dates and counts that follow from a change of status. */
-async function statusPatch(userId: string, titleId: string, status: Status | null, when = new Date()): Promise<EntryPatch> {
-    const [current] = await db
-        .select({ status: schema.entries.status, startedAt: schema.entries.startedAt, timesFinished: schema.entries.timesFinished })
-        .from(schema.entries)
-        .where(and(eq(schema.entries.userId, userId), eq(schema.entries.titleId, titleId)))
-        .limit(1);
-    const patch: EntryPatch = { status };
-    if (status === "in_progress" && !current?.startedAt) patch.startedAt = when;
-    if (status === "finished" && current?.status !== "finished") {
-        patch.finishedAt = when;
-        patch.timesFinished = (current?.timesFinished ?? 0) + 1;
-    }
-    return patch;
-}
 
 // ---------------------------------------------------------------------------
 // Library
@@ -126,19 +98,7 @@ export async function watchedNext(form: FormData) {
     const user = await requireUser();
     const title = await getTitle(text(form, "titleId"));
     if (!title || title.kind !== "tv") return;
-    const { progress, next } = await showStanding(user, title);
-    let position;
-    if (progress) {
-        // Nothing next, or nothing that has aired: an old page, or a second press.
-        if (!next?.aired) return refreshAll();
-        position = { season: next.season, episode: next.episode };
-    } else {
-        // No episode counts: count up within the season the person says they are in.
-        const at = await showPosition(user, title.id);
-        position = { season: at.season ?? 1, episode: (at.episode ?? 0) + 1 };
-    }
-    const status: Status = isFinishedAt(position, title.details) ? "finished" : "in_progress";
-    await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), ...position });
+    await watchNext(user, title);
     refreshAll();
 }
 
@@ -149,8 +109,7 @@ export async function watchedThrough(form: FormData) {
     const position = { season: Number(text(form, "season")), episode: Number(text(form, "episode")) };
     if (!title || title.kind !== "tv" || !Number.isInteger(position.season) || !Number.isInteger(position.episode)) return;
     if (!canTrack(position.season, position.episode, title.details.seasonEpisodes)) return;
-    const status: Status = isFinishedAt(position, title.details) ? "finished" : "in_progress";
-    await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), ...position });
+    await watchedTo(user, title, position);
     refreshAll();
 }
 

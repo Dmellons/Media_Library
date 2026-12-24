@@ -120,6 +120,8 @@ export const users = pgTable(
         role: userRole("role").notNull().default("member"),
         canRequestPlex: boolean("can_request_plex").notNull().default(false),
         steamId: text("steam_id"),
+        /** Their name on BoardGameGeek, for bringing their games and plays in. */
+        bggUsername: text("bgg_username"),
         /** The account on the Plex server this person watches with. An admin says which. */
         plexAccountId: text("plex_account_id"),
         /** What Plex saw up to here is in the person's library already, or was from before they were linked. */
@@ -567,8 +569,26 @@ export const plays = pgTable(
         players: jsonb("players").$type<PlayParticipant[]>().notNull().default([]),
         notes: text("notes"),
         loggedBy: uuid("logged_by").references(() => users.id, { onDelete: "set null" }),
+        /** The play's id on BoardGameGeek when it was brought in from there, so that it comes in once. */
+        bggPlayId: text("bgg_play_id"),
     },
-    (t) => [index("plays_household_title_idx").on(t.householdId, t.titleId)],
+    (t) => [index("plays_household_title_idx").on(t.householdId, t.titleId), uniqueIndex("plays_bgg_unique").on(t.householdId, t.bggPlayId)],
+);
+
+/** The words of a game's rulebook, page by page, to answer questions from. The PDF itself is not kept. */
+export const rulebooks = pgTable(
+    "rulebooks",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id),
+        name: text("name").notNull(),
+        /** One text for each page of the PDF, in order. A page of pictures is an empty text. */
+        pages: jsonb("pages").$type<string[]>().notNull(),
+        addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+        createdAt: createdAt(),
+    },
+    (t) => [index("rulebooks_household_title_idx").on(t.householdId, t.titleId)],
 );
 
 // ---------------------------------------------------------------------------

@@ -7,11 +7,14 @@ import { PoweredByBgg } from "@/components/bgg";
 import { CopyPhotos } from "@/components/copy-photo";
 import { PlayForm } from "@/components/play-log";
 import { Poster } from "@/components/poster";
+import { RecapButton } from "@/components/recap";
+import { Rulebook } from "@/components/rulebook";
 import { Sheet } from "@/components/sheet";
 import { Submit } from "@/components/submit";
 import { Tint } from "@/components/tint";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, SectionTitle, ServiceBadges, Tag, tab } from "@/components/ui";
 import type { PlayParticipant } from "@/db/schema";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { refreshForPage, seasonWithEpisodes } from "@/lib/catalog";
 import { friendRatings } from "@/lib/friends";
@@ -20,6 +23,7 @@ import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, hasAired, i
 import { MOOD_KEYS, MOODS, MOST_MOODS, moodsOf } from "@/lib/moods";
 import { colorsOf } from "@/lib/palette";
 import { withColors } from "@/lib/poster-colors";
+import { rulebooksOf } from "@/lib/rulebooks";
 import { firstName, getHousehold, getTitle, hasPsPlus, playsOf, recentGuests, showStanding, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
 
 export async function generateMetadata({ params }: PageProps<"/title/[id]">): Promise<Metadata> {
@@ -69,7 +73,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   if (await refreshForPage(title)) title = (await getTitle(title.id))!;
   title = await withColors(title);
 
-  const [{ entry, others, where, request }, household, seasons, psPlus, plays, guests, friends] = await Promise.all([
+  const [{ entry, others, where, request }, household, seasons, psPlus, plays, guests, friends, rulebooks] = await Promise.all([
     titlePage(user, title.id),
     getHousehold(user.householdId),
     title.kind === "tv" ? titleSeasons(title.id) : [],
@@ -77,6 +81,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
     title.kind === "board_game" ? playsOf(user, title.id) : [],
     title.kind === "board_game" ? recentGuests(user) : [],
     friendRatings(user, title.id),
+    title.kind === "board_game" && aiConfigured() ? rulebooksOf(user, title.id) : null,
   ]);
   const about = title.about ?? {};
   const moods = moodsOf(entry?.moods, title.moods);
@@ -403,6 +408,17 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
               <Submit className={BUTTON_PRIMARY}>Save</Submit>
             </form>
           </Sheet>
+          {/* The key forgets a recap once another episode has been watched. */}
+          {aiConfigured() && entry?.season && entry.episode && <RecapButton key={`${entry.season}.${entry.episode}`} titleId={title.id} />}
+        </section>
+      )}
+
+      {rulebooks && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>Rules</SectionTitle>
+          <div className={`${CARD} p-4`}>
+            <Rulebook titleId={title.id} books={rulebooks} />
+          </div>
         </section>
       )}
 

@@ -92,6 +92,13 @@
       "when": 1798143463459,
       "tag": "0012_things_and_box_sets",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798143795531,
+      "tag": "0013_bgg_import_and_rulebooks",
+      "breakpoints": true
     }
   ]
 }

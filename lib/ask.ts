@@ -70,7 +70,7 @@ attention: "easy" for something to half watch, "full" for something to concentra
 min_minutes, max_minutes: the length of one sitting: a film, one episode of a show, one game. "Short" is at most 100 for a film, 30 for a show or board game. Not said: null.
 players: how many people will play. Not said: null.
 have: "own" if they ask what they own or have on the shelf; "now" if they want something they can start, which is usual; "any" if it does not matter.
-seen: "yes" if they ask about what they have watched, played or read before; "any" if they ask about the whole library; otherwise "no".
+seen: "no" if they want something to watch, play or read now ("something funny for tonight"), or something they have not got to yet; "yes" if they ask about what they have watched, played or read before; "any" if they ask about their favourites, or about everything they have.
 from_year, to_year: when it came out; this year is ${year}. Not said: null.
 loved: true only if they ask for favourites or what they rated highly.
 name: part of a title or an author's name, if they give one. Not said: "".

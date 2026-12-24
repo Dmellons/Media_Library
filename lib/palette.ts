@@ -112,7 +112,9 @@ export function pickColors(pixels: Uint8Array): { tint: string; main: string } {
 }
 
 /** The tokens of app/globals.css for a page tinted with this colour. */
-export function themeFor(tint: string): Record<`--color-${string}`, string> {
+export type Theme = Record<`--color-${string}`, string>;
+
+export function themeFor(tint: string): Theme {
     const [r, g, b] = channels(tint);
     const [, x, y] = labOf(r, g, b);
     const chroma = Math.hypot(x, y);
@@ -132,3 +134,6 @@ export function themeFor(tint: string): Record<`--color-${string}`, string> {
         "--color-on-accent": "#17110d",
     };
 }
+
+/** Tonight's own colours, whatever the pick: a room at night, lit by an amber lamp. */
+export const NIGHT: Theme = { ...themeFor("#2c45a0"), "--color-accent": "#ffc27a" };

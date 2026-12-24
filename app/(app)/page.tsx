@@ -2,11 +2,13 @@ import Link from "next/link";
 import { watchedNext } from "@/app/actions";
 import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
+import { Themed } from "@/components/tint";
 import { TonightPicks } from "@/components/tonight";
 import { BUTTON_QUIET, Chip, Empty, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { KIND_LABELS } from "@/lib/labels";
-import { readColorsLater } from "@/lib/poster-colors";
+import { NIGHT, colorsOf } from "@/lib/palette";
+import { readColorsLater, withColors } from "@/lib/poster-colors";
 import { getHousehold, serviceChanges, subscriptionServices, tonightPicks, upNext } from "@/lib/queries";
 import { SLOTS, lengthLine, slotOf, startFrom } from "@/lib/tonight";
 
@@ -26,9 +28,10 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
 
   // The evening opens on something to watch, when there is anything.
   const first = picks.find((t) => t.kind === "movie" || t.kind === "tv") ?? picks[0];
-  // Their own pages take the colours of their posters.
-  readColorsLater(picks);
-  const all = picks.map((t) => ({
+  // The pick's poster lends its colour to the light around it.
+  const colored = first ? await Promise.all(picks.map((t) => (t === first ? withColors(t) : t))) : [];
+  readColorsLater(colored);
+  const all = colored.map((t) => ({
     slot: slotOf(t),
     pick: {
       id: t.id,
@@ -37,6 +40,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
       posterUrl: t.posterUrl,
       fullUrl: t.details.imageUrl,
       square: t.kind === "board_game",
+      color: colorsOf(t).tint,
       where: startFrom(t.where.copies, subscriptionServices(t.where)),
       length: lengthLine(t),
     },
@@ -108,6 +112,7 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
   );
 
   return (
+    <Themed theme={NIGHT}>
     <div className="flex flex-col gap-4 md:gap-9">
       <div className="flex flex-wrap items-center justify-between gap-x-4 md:items-end">
         <PageTitle>Tonight</PageTitle>
@@ -160,5 +165,6 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
         </>
       )}
     </div>
+    </Themed>
   );
 }

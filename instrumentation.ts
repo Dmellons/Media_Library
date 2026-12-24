@@ -8,9 +8,17 @@
  */
 const CONNECT_TIMEOUT_MS = 5000;
 
+/** How often to look for something worth an alert (lib/alerts.ts). */
+const ALERTS_EVERY_MS = 15 * 60 * 1000;
+
 export async function register() {
     if (process.env.NEXT_RUNTIME === "nodejs") {
         const { setDefaultAutoSelectFamilyAttemptTimeout } = await import("node:net");
         setDefaultAutoSelectFamilyAttemptTimeout(CONNECT_TIMEOUT_MS);
+
+        const { alertsConfigured, sendAlerts } = await import("./lib/alerts");
+        if (alertsConfigured()) {
+            setInterval(() => sendAlerts().catch((error) => console.error("Could not look for alerts:", error)), ALERTS_EVERY_MS).unref();
+        }
     }
 }

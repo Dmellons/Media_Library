@@ -12,6 +12,7 @@ import { redirect } from "next/navigation";
 import { Google } from "arctic";
 import { and, eq, gt } from "drizzle-orm";
 import { db, schema } from "@/db";
+import { appUrl } from "./app-url";
 import { redeemInvite } from "./friends";
 
 export const SESSION_COOKIE = "ml_session";
@@ -19,12 +20,6 @@ const SESSION_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const isProduction = process.env.NODE_ENV === "production";
-
-/** The address browsers reach the app at. Google redirects back to it. */
-export function appUrl(): string {
-    if (isProduction && process.env.APP_URL) return process.env.APP_URL.replace(/\/$/, "");
-    return `http://localhost:${process.env.PORT ?? 3010}`;
-}
 
 export function googleClient(): Google {
     const id = process.env.GOOGLE_CLIENT_ID;
@@ -67,6 +62,8 @@ export type CurrentUser = {
     avatarUrl: string | null;
     role: "admin" | "member";
     canRequestPlex: boolean;
+    /** What they watch on Plex reaches their library. */
+    fromPlex: boolean;
     /** Who sees a rating this person gives, until they say otherwise for that title. */
     ratingVisibility: "private" | "friends";
 };
@@ -88,6 +85,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
             avatarUrl: schema.users.avatarUrl,
             role: schema.users.role,
             canRequestPlex: schema.users.canRequestPlex,
+            plexAccountId: schema.users.plexAccountId,
             ratingVisibility: schema.users.ratingVisibility,
             expiresAt: schema.sessions.expiresAt,
         })
@@ -113,6 +111,7 @@ export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
         avatarUrl: row.avatarUrl,
         role: row.role,
         canRequestPlex: row.canRequestPlex,
+        fromPlex: row.plexAccountId !== null,
         ratingVisibility: row.ratingVisibility,
     };
 });

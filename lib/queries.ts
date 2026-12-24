@@ -217,7 +217,7 @@ export async function libraryRows(
  * Titles matching what someone is typing: everything in their own library,
  * whatever its status, and everything their household owns or has on Plex.
  */
-export async function findTitles(viewer: Viewer, query: string, limit = 12): Promise<FoundTitle[]> {
+export async function findTitles(viewer: Viewer, query: string, limit = 12, kinds?: Kind[]): Promise<FoundTitle[]> {
     const words = findWords(query);
     if (words.length === 0) return [];
     // The database's side of findWords(): no accents or apostrophes, other punctuation as single spaces.
@@ -231,7 +231,7 @@ export async function findTitles(viewer: Viewer, query: string, limit = 12): Pro
         .select({ ...titleColumns, status: schema.entries.status })
         .from(schema.titles)
         .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.titles.id), eq(schema.entries.userId, viewer.id)))
-        .where(and(mineToSee, ...words.map((word) => sql`${plain} like ${`%${word}%`}`)))
+        .where(and(mineToSee, kinds && inArray(schema.titles.kind, kinds), ...words.map((word) => sql`${plain} like ${`%${word}%`}`)))
         // Names that start with the query, then names with a word that does, then the rest.
         .orderBy(
             sql`case when ltrim(${plain}) like ${`${words.join(" ")}%`} then 0 when ' ' || ${plain} like ${`% ${words[0]}%`} then 1 else 2 end`,
@@ -343,7 +343,7 @@ const UP_NEXT_SHOWN = 12;
  * watch. What can be watched now comes first, then what has a date. A show with
  * nothing more to watch and no date is left out until it has one.
  */
-export async function upNext(viewer: Viewer): Promise<UpNextRow[]> {
+export async function upNext(viewer: Viewer, limit = UP_NEXT_SHOWN): Promise<UpNextRow[]> {
     const rows = await db
         .select({ ...titleColumns, status: schema.entries.status, season: schema.entries.season, episode: schema.entries.episode, finishedAt: schema.entries.finishedAt })
         .from(schema.entries)
@@ -361,7 +361,7 @@ export async function upNext(viewer: Viewer): Promise<UpNextRow[]> {
         .map((r) => ({ ...r, show: r.kind === "tv" ? standing(r, r.details, dates.get(r.id) ?? [], now) : null }))
         .filter((r) => rank(r) < 2)
         .sort((a, b) => rank(a) - rank(b))
-        .slice(0, UP_NEXT_SHOWN);
+        .slice(0, limit);
     const where = await whereFor(viewer, shown.map((r) => r.id));
     return shown.map((r) => ({
         id: r.id,

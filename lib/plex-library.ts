@@ -7,6 +7,8 @@
 export type PlexKind = "movie" | "tv";
 
 export type RawPlexItem = {
+    /** The server's own number for it. */
+    ratingKey?: string;
     title?: string;
     year?: number;
     /** Seconds since 1970. */
@@ -16,7 +18,7 @@ export type RawPlexItem = {
 };
 
 export type PlexIds = { tmdb?: string; imdb?: string; tvdb?: string };
-export type PlexItem = { kind: PlexKind; name: string; year: number | null; addedAt: Date | null; ids: PlexIds };
+export type PlexItem = { key: string | null; kind: PlexKind; name: string; year: number | null; addedAt: Date | null; ids: PlexIds };
 
 const PATTERNS: [keyof PlexIds, RegExp][] = [
     ["tmdb", /^(?:tmdb|com\.plexapp\.agents\.themoviedb):\/\/(\d{1,12})(?![^?/])/],
@@ -37,6 +39,7 @@ export function plexIds(raw: Pick<RawPlexItem, "guid" | "Guid">): PlexIds {
 
 export function plexItemFrom(kind: PlexKind, raw: RawPlexItem): PlexItem {
     return {
+        key: raw.ratingKey ?? null,
         kind,
         name: raw.title?.trim() || "Untitled",
         year: raw.year || null,
@@ -53,7 +56,7 @@ export function sectionKind(section: { type?: string; agent?: string }): PlexKin
     return null;
 }
 
-export type MatchedTitle = { kind: PlexKind; sourceId: string; name: string; year: number | null; addedAt: Date | null };
+export type MatchedTitle = { key?: string | null; kind: PlexKind; sourceId: string; name: string; year: number | null; addedAt: Date | null };
 
 /** One row per title: the same film can be in a 4K library as well, and counts from when it first arrived. */
 export function uniqueTitles(matched: MatchedTitle[]): MatchedTitle[] {

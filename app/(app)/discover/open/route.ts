@@ -2,7 +2,8 @@
 // page, creating the shared title row first if nobody has looked at it before.
 // It adds nothing to anyone's library.
 import { NextRequest, NextResponse } from "next/server";
-import { appUrl, getCurrentUser } from "@/lib/auth";
+import { appUrl } from "@/lib/app-url";
+import { getCurrentUser } from "@/lib/auth";
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
 
 export async function GET(req: NextRequest) {

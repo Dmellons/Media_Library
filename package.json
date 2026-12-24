@@ -16,6 +16,7 @@
     "bgg:check": "tsx --env-file=.env scripts/check-bgg.ts",
     "cover:check": "tsx --conditions=react-server --env-file=.env scripts/check-cover.ts",
     "ask:check": "tsx --conditions=react-server --env-file=.env scripts/check-ask.ts",
+    "alerts:keys": "tsx scripts/alert-keys.ts",
     "test": "tsx --test migration/*.test.ts lib/*.test.ts",
     "test:db": "tsx --conditions=react-server --test tests/db/*.test.ts",
     "typecheck": "next typegen && tsc --noEmit",
@@ -32,7 +33,8 @@
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "server-only": "^0.0.1",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
@@ -40,6 +42,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/web-push": "^3.6.4",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",

@@ -6,6 +6,7 @@
 import { askModel } from "../lib/ai";
 import { filterFormat, filterPrompt, PICK_FORMAT, PICK_PROMPT, pickLine, readFilter, readPicks, type AskFilter, type AskRow } from "../lib/ask";
 import { MOOD_FORMAT, MOOD_PROMPT, moodQuestion, parseMoods, type Mood } from "../lib/moods";
+import { HAPPENED_FORMAT, happenedPrompt, readHappened, type Happening } from "../lib/happened";
 import { readJson } from "../lib/read-json";
 
 const GENRES = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery", "Party Game", "Role-playing (RPG)", "Romance", "Science Fiction", "Strategy", "Thriller"];
@@ -31,6 +32,18 @@ const MOODS: [Parameters<typeof moodQuestion>[0], Mood][] = [
     [{ kind: "movie", name: "Paddington", year: 2014, genres: ["Family", "Comedy"], overview: "A young bear from Peru finds a home with a London family." }, "cozy"],
 ];
 
+/** What somebody says happened, on a Thursday, and what must be read from it. */
+const TODAY = "2026-12-24";
+const HAPPENED: [string, (events: Happening[]) => boolean][] = [
+    ["We finished Shōgun last night, and I won at Catan against Sam and Robin", ([show, game]) =>
+        /sh[oō]gun/i.test(show?.title) && show.outcome === "finished" && show.date === "2026-12-23" && game?.kind === "board_game" && /catan/i.test(game.title) && game.winners.join() === "Alex" && game.players.length === 3],
+    ["watched two episodes of Severance", ([e]) => e?.title === "Severance" && e.kind === "tv" && e.outcome === "some" && e.episodes === 2 && e.episode === null],
+    ["Up to season 2 episode 5 of The Bear", ([e]) => /bear/i.test(e?.title) && e.season === 2 && e.episode === 5],
+    ["gave up on Dune, the book. 4 out of 10", ([e]) => e?.title === "Dune" && e.kind === "book" && e.outcome === "stopped" && e.rating === 4],
+    ["Paddington 2 on Sunday, 9/10", ([e]) => e?.title === "Paddington 2" && e.kind === "movie" && e.outcome === "finished" && e.rating === 9 && e.date === "2026-12-20" && e.episode === null],
+    ["Had pizza and went to bed", (events) => events.length === 0],
+];
+
 async function timed(what: string, work: () => Promise<string>) {
     const started = Date.now();
     const result = await work().catch((error) => `failed: ${error instanceof Error ? error.message : error}`);
@@ -49,6 +62,14 @@ async function main() {
             return missed.length > 0 ? `MISSED ${missed.join(", ")} in ${JSON.stringify(f)}` : "right";
         });
     }
+    for (const [said, right] of HAPPENED) {
+        await timed(said, async () => {
+            const events = readHappened(readJson(await askModel(happenedPrompt("Alex", ["Alex", "Sam"], TODAY), said, { format: HAPPENED_FORMAT, maxTokens: 900, temperature: 0 })), TODAY);
+            if (events && right(events)) return "right";
+            wrong++;
+            return `MISSED in ${JSON.stringify(events)}`;
+        });
+    }
     for (const [title, mood] of MOODS) {
         await timed(`Mood of ${title.name}`, async () => {
             const labels = parseMoods(readJson(await askModel(MOOD_PROMPT, moodQuestion(title), { format: MOOD_FORMAT, maxTokens: 120, temperature: 0 })));
@@ -63,7 +84,7 @@ async function main() {
         if (rows[picks[0]?.at]?.name !== "Airplane!") wrong++;
         return picks.map((p) => `${rows[p.at].name} (${p.reason})`).join("; ") || "nothing";
     });
-    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${QUESTIONS.length + MOODS.length + 1} were not right.`);
+    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${QUESTIONS.length + HAPPENED.length + MOODS.length + 1} were not right.`);
     if (wrong > 0) process.exitCode = 1;
 }
 

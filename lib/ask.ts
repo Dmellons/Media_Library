@@ -5,10 +5,8 @@
 // the matches in order and says why. Pure functions, so they can be tested.
 import type { TitleDetails } from "@/db/schema";
 import { fitFor } from "./game-night";
-import { KIND_LABELS, runtimeLabel, type Kind, type Status } from "./labels";
+import { KIND_LABELS, KINDS, runtimeLabel, type Kind, type Status } from "./labels";
 import { isAttention, isMood, MOOD_KEYS, MOODS, type Attention, type Mood } from "./moods";
-
-export const KINDS = Object.keys(KIND_LABELS) as Kind[];
 
 export type AskFilter = {
     kinds: Kind[];

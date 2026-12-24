@@ -47,16 +47,16 @@ async function upsertEntry(userId: string, titleId: string, patch: EntryPatch) {
 }
 
 /** The dates and counts that follow from a change of status. */
-async function statusPatch(userId: string, titleId: string, status: Status | null): Promise<EntryPatch> {
+async function statusPatch(userId: string, titleId: string, status: Status | null, when = new Date()): Promise<EntryPatch> {
     const [current] = await db
         .select({ status: schema.entries.status, startedAt: schema.entries.startedAt, timesFinished: schema.entries.timesFinished })
         .from(schema.entries)
         .where(and(eq(schema.entries.userId, userId), eq(schema.entries.titleId, titleId)))
         .limit(1);
     const patch: EntryPatch = { status };
-    if (status === "in_progress" && !current?.startedAt) patch.startedAt = new Date();
+    if (status === "in_progress" && !current?.startedAt) patch.startedAt = when;
     if (status === "finished" && current?.status !== "finished") {
-        patch.finishedAt = new Date();
+        patch.finishedAt = when;
         patch.timesFinished = (current?.timesFinished ?? 0) + 1;
     }
     return patch;
@@ -151,6 +151,29 @@ export async function watchedThrough(form: FormData) {
     if (!canTrack(position.season, position.episode, title.details.seasonEpisodes)) return;
     const status: Status = isFinishedAt(position, title.details) ? "finished" : "in_progress";
     await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), ...position });
+    refreshAll();
+}
+
+/** Saves one thing from /log: what became of a film, show, game or book, how far through a show, and a rating if one was given. */
+export async function logTitle(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    const said = parseStatus(text(form, "status"));
+    if (!title || !said) return;
+    // As with plays, noon keeps a day on that day.
+    const day = new Date(`${text(form, "date")}T12:00:00Z`);
+    const when = Number.isNaN(day.getTime()) || day.getTime() > Date.now() ? new Date() : day;
+    const position = { season: Number(text(form, "season")), episode: Number(text(form, "episode")) };
+    const at = title.kind === "tv" && canTrack(position.season, position.episode, title.details.seasonEpisodes) ? position : null;
+    // How far they got decides whether a show is finished, unless they gave up on it.
+    const status: Status = at && said !== "dropped" ? (isFinishedAt(at, title.details) ? "finished" : "in_progress") : said;
+    const n = Number(text(form, "rating"));
+    const rated = Number.isInteger(n) && n >= 1 && n <= 10 ? ratingColumns(user, n) : null;
+    const patch = { ...(await statusPatch(user.id, title.id, status, when)), ...at };
+    await db
+        .insert(schema.entries)
+        .values({ userId: user.id, titleId: title.id, ...patch, ...rated?.insert })
+        .onConflictDoUpdate({ target: [schema.entries.userId, schema.entries.titleId], set: { ...patch, ...rated?.update, updatedAt: new Date() } });
     refreshAll();
 }
 
@@ -357,6 +380,36 @@ export async function setHouseholdPlex(form: FormData) {
         if (!hasPlex) await tx.delete(schema.plexItems).where(eq(schema.plexItems.householdId, householdId));
     });
     if (hasPlex) await startPlexSync();
+    refreshAll();
+}
+
+/** Says which account on the Plex server is somebody's, so what they watch there reaches their library. Only what they watch from now on counts. */
+export async function setPlexAccount(form: FormData) {
+    const user = await requireUser();
+    const [personId, account] = [text(form, "userId"), text(form, "account")];
+    if (user.role !== "admin" || !isId(personId) || !/^\d{0,19}$/.test(account)) return;
+    await db
+        .update(schema.users)
+        .set({ plexAccountId: account || null, plexWatchedTo: account ? new Date() : null })
+        // Pressing Save with nothing changed keeps the place it had reached.
+        .where(and(eq(schema.users.id, personId), sql`${schema.users.plexAccountId} is distinct from ${account || null}`));
+    refreshAll();
+}
+
+/** Also brings in everything a linked person watched on Plex before they were linked. */
+export async function addPlexPast(form: FormData) {
+    const user = await requireUser();
+    const personId = text(form, "userId");
+    if (user.role !== "admin" || !isId(personId)) return;
+    await db.update(schema.users).set({ plexWatchedTo: null }).where(and(eq(schema.users.id, personId), sql`${schema.users.plexAccountId} is not null`));
+    await startPlexSync();
+    refreshAll();
+}
+
+/** For anyone who would rather Plex did not fill in their library. What it filled in stays. */
+export async function stopPlexWatching() {
+    const user = await requireUser();
+    await db.update(schema.users).set({ plexAccountId: null, plexWatchedTo: null }).where(eq(schema.users.id, user.id));
     refreshAll();
 }
 

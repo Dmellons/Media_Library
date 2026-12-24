@@ -1,7 +1,8 @@
 // POST /api/auth/signout — ends the session.
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { SESSION_COOKIE, appUrl, deleteSession } from "@/lib/auth";
+import { appUrl } from "@/lib/app-url";
+import { SESSION_COOKIE, deleteSession } from "@/lib/auth";
 
 export async function POST(req: NextRequest) {
     // Only this site's own pages may sign someone out.

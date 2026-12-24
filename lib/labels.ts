@@ -16,6 +16,8 @@ export const KIND_LABELS: Record<Kind, string> = {
     comic: "Comic",
 };
 
+export const KINDS = Object.keys(KIND_LABELS) as Kind[];
+
 /** Kinds a subscription can include, so a page says where they are streaming or included. */
 export const onServices = (kind: Kind) => kind === "movie" || kind === "tv" || kind === "video_game";
 export const isReading = (kind: Kind | null) => kind === "book" || kind === "comic";

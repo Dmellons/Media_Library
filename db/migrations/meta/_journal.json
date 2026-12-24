@@ -78,6 +78,13 @@
       "when": 1798142121209,
       "tag": "0010_moods",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798142738767,
+      "tag": "0011_plex_watched_and_alerts",
+      "breakpoints": true
     }
   ]
 }

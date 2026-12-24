@@ -5,7 +5,8 @@ import { Avatar, RatingList } from "@/components/friends";
 import { ShareLink } from "@/components/share-link";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, PageTitle, SectionTitle } from "@/components/ui";
-import { appUrl, requireUser } from "@/lib/auth";
+import { appUrl } from "@/lib/app-url";
+import { requireUser } from "@/lib/auth";
 import { friendsOf, myRatingCounts, openInvites, requestsFrom, requestsTo, sharedRatings, type AskOutcome } from "@/lib/friends";
 import { expiryLabel, INVITE_DAYS } from "@/lib/invites";
 

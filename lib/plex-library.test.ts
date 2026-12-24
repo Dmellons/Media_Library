@@ -20,7 +20,8 @@ test("anything else has no ids", () => {
 });
 
 test("an item keeps its name, year and arrival date", () => {
-    assert.deepEqual(plexItemFrom("movie", { title: " The Matrix ", year: 1999, addedAt: 1408525217, Guid: [{ id: "tmdb://603" }] }), {
+    assert.deepEqual(plexItemFrom("movie", { ratingKey: "12", title: " The Matrix ", year: 1999, addedAt: 1408525217, Guid: [{ id: "tmdb://603" }] }), {
+        key: "12",
         kind: "movie",
         name: "The Matrix",
         year: 1999,

@@ -6,17 +6,17 @@
 export const FIND_MIN = 2;
 export const FIND_LENGTH = 100;
 
-/** The words to look for: lower case, without accents, apostrophes or other punctuation. */
-export function findWords(query: string): string[] {
-    return query
-        .slice(0, FIND_LENGTH)
+/** A text's words in lower case, without accents, apostrophes or other punctuation. */
+export const plainWords = (text: string): string[] =>
+    text
         .normalize("NFD")
         .replace(/[\u0300-\u036f'’]/g, "")
         .toLowerCase()
         .split(/[^\p{L}\p{N}]+/u)
-        .filter(Boolean)
-        .slice(0, 8);
-}
+        .filter(Boolean);
+
+/** The words to look for. */
+export const findWords = (query: string): string[] => plainWords(query.slice(0, FIND_LENGTH)).slice(0, 8);
 
 export type FoundTitle = {
     id: string;

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Bookcase, type ShelfBay, type ShelfItem } from "@/components/bookcase";
+import { ShelfFilterBar } from "@/components/shelf-filter";
 import { BUTTON_PRIMARY, BUTTON_QUIET, Chip, ChipRow, Empty, PageTitle } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
@@ -8,6 +9,7 @@ import { KIND_LABELS, STATUS_LABELS, copyLabel, isReading, photoUrl, playersLabe
 import { colorsOf } from "@/lib/palette";
 import { readColorsLater } from "@/lib/poster-colors";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
+import { filterOptions, isFiltering, matches, readFilter, writeFilter, type Filterable } from "@/lib/shelf-filter";
 import { spineOf } from "@/lib/spine";
 
 export const metadata: Metadata = { title: "Shelf" };
@@ -41,6 +43,9 @@ function byTitle(copies: ShelfCopy[]) {
   return [...groups.values()].sort((a, b) => byName.compare(a.first.name ?? a.first.label ?? "", b.first.name ?? b.first.label ?? ""));
 }
 
+const nameOf = (c: ShelfCopy) => c.name ?? c.label ?? "Unidentified";
+const filterable = ({ first: c, formats }: ReturnType<typeof byTitle>[number]): Filterable => ({ name: nameOf(c), authors: c.details?.authors, formats, genres: c.genres ?? [], status: c.myStatus });
+
 export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
   const user = await requireUser();
   const params = await searchParams;
@@ -66,16 +71,20 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
   const pull = typeof params.pull === "string" ? params.pull : undefined;
   const total = sections.reduce((n, [s]) => n + groups[s].length, 0);
 
+  const filter = readFilter(params);
+  const filtering = isFiltering(filter);
+
   // Things to pick up come before downloads, which have no case of their own.
   const onShelf = (s: Section) => [...groups[s]].sort((a, b) => Number(a.first.medium === "digital") - Number(b.first.medium === "digital"));
-  const rowsOf = (s: Section) => {
+  const inSection = (s: Section) => {
     if (s !== "board" || show !== "board" || players[0] === "any") return onShelf(s);
     // An expansion is not something to play by itself.
     return onShelf(s).filter(({ first: { details: d } }) => !d?.isExpansion && players[2](d?.minPlayers ?? 1, d?.maxPlayers ?? d?.minPlayers ?? 99));
   };
+  const rowsOf = (s: Section) => inSection(s).filter((row) => matches(filterable(row), filter));
 
   const item = ({ first: c, formats }: ReturnType<typeof byTitle>[number]): ShelfItem => {
-    const name = c.name ?? c.label ?? "Unidentified";
+    const name = nameOf(c);
     const colors = colorsOf({ name, posterUrl: c.posterUrl, posterColors: c.posterColors });
     const played = c.titleId ? plays.get(c.titleId) : undefined;
     const facts: [string, string | null | undefined | false][] = [
@@ -101,22 +110,29 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
     };
   };
 
+  const href = (change: { show?: Section; view?: string; players?: string }, kept = filter) => {
+    const next = { show, view: asList ? "list" : undefined, players: show === "board" && players[0] !== "any" ? players[0] : undefined, ...change };
+    const query = new URLSearchParams(Object.entries(next).filter((e): e is [string, string] => Boolean(e[1])));
+    writeFilter(query, kept);
+    return `/shelf${query.size ? `?${query}` : ""}`;
+  };
+
+  // Another shelf has formats and genres of its own.
+  const elsewhere = { ...filter, format: [], genre: [] };
+
   const shown = show ? [show] : filled.map(([s]) => s);
+  const options = filterOptions(shown.flatMap(inSection).map(filterable), filter);
   const bays: ShelfBay[] = shown.map((s) => {
     const rows = rowsOf(s);
     // The one to pull out has to be standing there.
     const start = rows.slice(0, SHELF_START);
     const wanted = !show && pull ? rows.slice(SHELF_START).find(({ first }) => (first.titleId ?? first.copyId) === pull) : undefined;
-    return { id: s, name: sections.find(([id]) => id === s)![1], count: rows.length, href: show ? undefined : `/shelf?show=${s}`, items: (show ? rows : wanted ? [...start, wanted] : start).map(item) };
+    return { id: s, name: sections.find(([id]) => id === s)![1], count: rows.length, href: show ? undefined : href({ show: s }), items: (show ? rows : wanted ? [...start, wanted] : start).map(item) };
   });
+  const standing = bays.filter((b) => b.items.length > 0);
   readColorsLater(copies.flatMap((c) => (c.titleId ? [{ id: c.titleId, posterUrl: c.posterUrl, posterColors: c.posterColors }] : [])));
 
   const others = household.members.filter((m) => m.id !== user.id).map((m) => firstName(m.name));
-  const href = (change: { show?: Section; view?: string; players?: string }) => {
-    const next = { show, view: asList ? "list" : undefined, ...change };
-    const query = new URLSearchParams(Object.entries(next).filter((e): e is [string, string] => Boolean(e[1])));
-    return `/shelf${query.size ? `?${query}` : ""}`;
-  };
 
   return (
     <div className="flex flex-col gap-3 md:gap-5">
@@ -144,14 +160,16 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
         )}
       </div>
 
+      {total > 0 && <ShelfFilterBar filter={filter} options={options} count={bays.reduce((n, b) => n + b.count, 0)} />}
+
       {/* With every shelf in view, each one leads to the rest of itself. */}
       {filled.length > 1 && (show || asList) && (
         <ChipRow label="Section">
-          <Chip href={href({ show: undefined })} active={!show}>
+          <Chip href={href({ show: undefined, players: undefined })} active={!show}>
             Everything
           </Chip>
           {filled.map(([s, label]) => (
-            <Chip key={s} href={href({ show: s })} active={s === show}>
+            <Chip key={s} href={href({ show: s, players: undefined }, s === show ? filter : elsewhere)} active={s === show}>
               {label} {groups[s].length}
             </Chip>
           ))}
@@ -178,12 +196,12 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
 
       {total === 0 ? (
         <Empty>Nothing here yet. Scan a barcode, or search for a title and choose “Add a copy”.</Empty>
-      ) : bays.every((b) => b.items.length === 0) ? (
-        <Empty>No board game on the shelf fits that many players.</Empty>
+      ) : standing.length === 0 ? (
+        <Empty>{filtering ? "Nothing on your shelf matches that." : "No board game on the shelf fits that many players."}</Empty>
       ) : asList ? (
         <AtoZ items={shown.flatMap(rowsOf).map((row) => ({ ...item(row), format: row.formats.join(", ") }))} />
       ) : (
-        <Bookcase key={`${show}:${players[0]}`} bays={bays} whole={Boolean(show)} pull={pull} />
+        <Bookcase key={`${show}:${players[0]}`} bays={standing} whole={Boolean(show)} pull={pull} />
       )}
 
       <p className="mt-2 flex flex-wrap gap-x-6 text-[15px] font-semibold">

@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { themeFor } from "@/lib/palette";
+import { posterSrcSet } from "@/lib/artwork";
 import type { Spine } from "@/lib/spine";
 import { Poster } from "./poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET } from "./ui";
@@ -110,7 +111,7 @@ export function Bookcase({ bays, whole, pull: first }: { bays: ShelfBay[]; /** O
     <>
       <div className={`-mx-4 grid grid-cols-1 md:mx-0 md:border-x-[14px] md:border-t-[14px] md:border-wood md:bg-wood ${SCALE} ${whole ? "" : "lg:grid-cols-2 lg:gap-x-3.5"}`}>
         {bays.map((bay) => (
-          <section key={bay.id} aria-label={bay.name} className="relative min-w-0">
+          <section key={bay.id} aria-label={bay.name} className={`relative min-w-0 ${whole ? "" : "lg:last:odd:col-span-2"}`}>
             <ul
               className={`shelf flex px-4 md:px-5 ${whole ? "flex-wrap" : "overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"}`}
             >
@@ -125,7 +126,7 @@ export function Bookcase({ bays, whole, pull: first }: { bays: ShelfBay[]; /** O
                     className={`spine transition-transform duration-200 ${pulled?.item.key === item.key && pulled.from ? "opacity-0" : ""}`}
                     style={{ width: `calc(var(--w) * ${item.spine.width}px)`, height: `calc(var(--u) * ${item.spine.height}px)` }}
                   >
-                    <SpineFace spine={item.spine} />
+                    <SpineFace item={item} />
                   </button>
                 </li>
               ))}
@@ -148,15 +149,31 @@ export function Bookcase({ bays, whole, pull: first }: { bays: ShelfBay[]; /** O
   );
 }
 
-function SpineFace({ spine, scale }: { spine: Spine; /** For the pulled-out box, whose size is not the shelf's. */ scale?: number }) {
+/**
+ * The side of the case: the middle of its cover, as if the artwork wrapped
+ * round, darkened enough for a white title to read on any of it. With no
+ * artwork it is the plain colour of its kind.
+ */
+function SpineFace({ item: { spine, posterUrl: art }, scale }: { item: ShelfItem; /** For the pulled-out box, whose size is not the shelf's. */ scale?: number }) {
+  // A long title takes two lines when the case is wide enough for them, and loses the rest.
   const long = spine.label.length > 14 || spine.width < 26;
   const size = long ? 12 : 14;
+  const wraps = spine.label.length > 20 && spine.width >= 30;
   return (
-    <span className="spine relative block h-full w-full overflow-hidden rounded-t-[2px]" style={{ backgroundColor: spine.color, color: spine.ink }}>
-      {spine.band && <span className="absolute inset-x-0 top-0 h-[11%]" style={{ backgroundColor: spine.band }} />}
-      <span className={`absolute inset-x-0 bottom-[4%] flex items-center justify-center ${spine.band ? "top-[14%]" : "top-[4%]"}`}>
+    <span className="spine relative block h-full w-full overflow-hidden rounded-t-[2px]" style={{ backgroundColor: spine.color, color: art ? "#fff" : spine.ink }}>
+      {art && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element -- straight from the artwork host: see lib/artwork.ts */}
+          <img src={art} srcSet={posterSrcSet(art)} sizes="(min-width: 1024px) 135px, 100px" alt="" loading={scale ? "eager" : "lazy"} decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
+          <span className="absolute inset-0 bg-[linear-gradient(rgb(0_0_0/0.15),rgb(0_0_0/0.55)_24%,rgb(0_0_0/0.55)_80%,rgb(0_0_0/0.3))]" />
+        </>
+      )}
+      {/* The light down one edge and the shadow down the other, over the artwork. */}
+      {art && <span className="spine absolute inset-0" />}
+      {spine.band && <span className="absolute inset-x-0 top-0 h-[8%]" style={{ backgroundColor: spine.band }} />}
+      <span className={`absolute inset-x-0 bottom-[4%] flex items-center justify-center ${spine.band ? "top-[11%]" : "top-[4%]"}`}>
         <span
-          className="max-h-full overflow-hidden leading-[1.15] font-bold text-ellipsis whitespace-nowrap [writing-mode:vertical-rl]"
+          className={`max-h-full overflow-hidden font-bold [writing-mode:vertical-rl] ${wraps ? "max-w-[2.2em] text-center leading-[1.1]" : "leading-[1.15] text-ellipsis whitespace-nowrap"} ${art ? "[text-shadow:0_0_3px_#000,0_0_6px_rgb(0_0_0/0.7)]" : ""}`}
           style={{ fontSize: scale ? size * scale : `calc(var(--w) * ${size}px)` }}
         >
           {spine.label}
@@ -219,7 +236,7 @@ function PulledOut({ pulled: { item, phase, from }, onPutBack }: { pulled: Pulle
             <Poster name={item.name} url={item.posterUrl} fullUrl={item.fullUrl} square={item.square} sizes="(min-width: 768px) 313px, 200px" className="h-full w-full rounded-none!" showName priority />
           </div>
           <div className="absolute top-0 [backface-visibility:hidden]" style={{ left: (w - depth) / 2, width: depth, height: h, transform: `rotateY(-90deg) translateZ(${w / 2}px)` }}>
-            <SpineFace spine={item.spine} scale={(h / item.spine.height) * stood.text} />
+            <SpineFace item={item} scale={(h / item.spine.height) * stood.text} />
           </div>
         </div>
       </div>

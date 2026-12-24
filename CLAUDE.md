@@ -168,7 +168,9 @@ Done:
   colour, because David disliked a whole red page there. The server reads it from the smallest
   poster once and saves it (`lib/poster-colors.ts`, `titles.poster_colors`). The
   Shelf stands everything on planks (`components/bookcase.tsx`) with drawn spines
-  (`lib/spine.ts`); pressing one pulls it out, and `/shelf?pull=<title id>` does so
+  (`lib/spine.ts`) that wear a slice of the cover, darkened so the title reads on any
+  artwork. Its filter (`lib/shelf-filter.ts`, `components/shelf-filter.tsx`) keeps every
+  choice in the address; the name field matches as `findWords` does. Pressing a spine pulls it out, and `/shelf?pull=<title id>` does so
   on arrival. Needs migration `0008_poster_colors` and the `sharp` package: run
   `npm ci` and `npm run db:migrate` before restarting on this code. Tested on
   invented data with stand-in posters and services, not real ones, the migrated

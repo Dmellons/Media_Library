@@ -1,13 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Poster } from "@/components/poster";
-import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Chip, ChipRow, Empty, PageTitle, Tag } from "@/components/ui";
+import { Bookcase, type ShelfBay, type ShelfItem } from "@/components/bookcase";
+import { BUTTON_PRIMARY, BUTTON_QUIET, Chip, ChipRow, Empty, PageTitle } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
-import { STATUS_LABELS, copyLabel, isReading, metaLine, photoUrl, playersLabel, playTimeLabel } from "@/lib/labels";
+import { KIND_LABELS, STATUS_LABELS, copyLabel, isReading, photoUrl, playersLabel, playTimeLabel, runtimeLabel } from "@/lib/labels";
+import { colorsOf } from "@/lib/palette";
+import { readColorsLater } from "@/lib/poster-colors";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
+import { spineOf } from "@/lib/spine";
 
 export const metadata: Metadata = { title: "Shelf" };
+
+/** How many of each kind stand on the page that shows every shelf. */
+const SHELF_START = 40;
 
 type Section = "discs" | "games" | "board" | "reading";
 const READING_FORMATS = ["hardcover", "paperback", "ebook", "audiobook", "comic_issue", "graphic_novel"];
@@ -24,26 +30,27 @@ const PLAYER_FILTERS: [string, string, (min: number, max: number) => boolean][] 
 /** One row per title, carrying every format the household has it in. */
 function byTitle(copies: ShelfCopy[]) {
   const groups = new Map<string, { first: ShelfCopy; formats: string[] }>();
-  for (const c of copies) {
+  // The one that stands on the shelf is a disc or a book before a download.
+  for (const c of [...copies].sort((a, b) => Number(a.medium === "digital") - Number(b.medium === "digital"))) {
     const key = c.titleId ?? c.copyId;
     const group = groups.get(key) ?? { first: c, formats: [] };
     const label = copyLabel(c);
     if (!group.formats.includes(label)) group.formats.push(label);
     groups.set(key, group);
   }
-  return [...groups.values()];
+  return [...groups.values()].sort((a, b) => byName.compare(a.first.name ?? a.first.label ?? "", b.first.name ?? b.first.label ?? ""));
 }
 
 export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
   const user = await requireUser();
   const params = await searchParams;
-  const [{ copies, services, plays }, household] = await Promise.all([shelf(user), getHousehold(user.householdId)]);
+  const [{ copies, plays }, household] = await Promise.all([shelf(user), getHousehold(user.householdId)]);
 
   const groups: Record<Section, ReturnType<typeof byTitle>> = {
     discs: byTitle(copies.filter((c) => ["bluray_4k", "bluray", "dvd"].includes(c.format) || (c.kind !== "video_game" && !isReading(c.kind) && c.format === "digital_other"))),
     games: byTitle(copies.filter((c) => c.kind === "video_game" || ["game_disc", "game_cartridge", "steam", "xbox", "playstation", "switch", "epic", "gog"].includes(c.format))),
     board: byTitle(copies.filter((c) => c.format === "board_game")),
-    reading: byTitle(copies.filter(isBookCopy)).sort((a, b) => byName.compare(a.first.name ?? a.first.label ?? "", b.first.name ?? b.first.label ?? "")),
+    reading: byTitle(copies.filter(isBookCopy)),
   };
   const sections: [Section, string][] = [
     ["discs", "Movies and shows"],
@@ -51,151 +58,172 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
     ["board", "Board games"],
     ["reading", "Books and comics"],
   ];
-  const asked = sections.find(([s]) => s === params.show)?.[0];
-  const show: Section = asked ?? sections.find(([s]) => groups[s].length > 0)?.[0] ?? "discs";
+  const filled = sections.filter(([s]) => groups[s].length > 0);
+  // Every shelf at once, or one of them in full.
+  const show = filled.find(([s]) => s === params.show)?.[0];
+  const asList = params.view === "list";
   const players = PLAYER_FILTERS.find(([id]) => id === params.players) ?? PLAYER_FILTERS[0];
+  const pull = typeof params.pull === "string" ? params.pull : undefined;
+  const total = sections.reduce((n, [s]) => n + groups[s].length, 0);
 
-  let rows = groups[show];
-  if (show === "board") {
+  // Things to pick up come before downloads, which have no case of their own.
+  const onShelf = (s: Section) => [...groups[s]].sort((a, b) => Number(a.first.medium === "digital") - Number(b.first.medium === "digital"));
+  const rowsOf = (s: Section) => {
+    if (s !== "board" || show !== "board" || players[0] === "any") return onShelf(s);
     // An expansion is not something to play by itself.
-    if (players[0] !== "any") rows = rows.filter(({ first }) => !first.details?.isExpansion);
-    rows = rows.filter(({ first }) => players[2](first.details?.minPlayers ?? 1, first.details?.maxPlayers ?? first.details?.minPlayers ?? 99));
-  }
+    return onShelf(s).filter(({ first: { details: d } }) => !d?.isExpansion && players[2](d?.minPlayers ?? 1, d?.maxPlayers ?? d?.minPlayers ?? 99));
+  };
+
+  const item = ({ first: c, formats }: ReturnType<typeof byTitle>[number]): ShelfItem => {
+    const name = c.name ?? c.label ?? "Unidentified";
+    const colors = colorsOf({ name, posterUrl: c.posterUrl, posterColors: c.posterColors });
+    const played = c.titleId ? plays.get(c.titleId) : undefined;
+    const facts: [string, string | null | undefined | false][] = [
+      ["Yours", c.format === "board_game" ? c.edition : [formats.join(", "), c.edition].filter(Boolean).join(" · ")],
+      ["By", isReading(c.kind) && c.details?.authors?.join(", ")],
+      ["Players", playersLabel(c.details)?.replace(/ players?$/, "")],
+      ["Takes", c.kind === "board_game" && playTimeLabel(c)],
+      ["Played", c.kind === "board_game" && !c.details?.isExpansion && (played ? `${played.count} ${played.count === 1 ? "time" : "times"}` : "Not yet")],
+      ["Status", c.myStatus && STATUS_LABELS[c.myStatus]],
+    ];
+    return {
+      key: c.titleId ?? c.copyId,
+      name,
+      meta: c.titleId ? [c.details?.isExpansion ? "Expansion" : KIND_LABELS[c.kind!], c.year, c.kind === "movie" && runtimeLabel(c.runtimeMinutes)].filter(Boolean).join(" · ") : "Not matched to a title yet",
+      posterUrl: c.posterUrl ?? (c.photoIds[0] ? photoUrl(c.photoIds[0]) : null),
+      fullUrl: c.details?.imageUrl,
+      square: c.format === "board_game",
+      color: colors.tint,
+      spine: spineOf({ name, kind: c.kind, format: c.format, platform: c.platform, pages: c.details?.pages, cover: colors.main }),
+      facts: facts.filter((f): f is [string, string] => Boolean(f[1])),
+      href: c.titleId ? `/title/${c.titleId}` : `/shelf/match/${c.copyId}`,
+      action: c.titleId ? "Open" : "Find it",
+    };
+  };
+
+  const shown = show ? [show] : filled.map(([s]) => s);
+  const bays: ShelfBay[] = shown.map((s) => {
+    const rows = rowsOf(s);
+    // The one to pull out has to be standing there.
+    const start = rows.slice(0, SHELF_START);
+    const wanted = !show && pull ? rows.slice(SHELF_START).find(({ first }) => (first.titleId ?? first.copyId) === pull) : undefined;
+    return { id: s, name: sections.find(([id]) => id === s)![1], count: rows.length, href: show ? undefined : `/shelf?show=${s}`, items: (show ? rows : wanted ? [...start, wanted] : start).map(item) };
+  });
+  readColorsLater(copies.flatMap((c) => (c.titleId ? [{ id: c.titleId, posterUrl: c.posterUrl, posterColors: c.posterColors }] : [])));
 
   const others = household.members.filter((m) => m.id !== user.id).map((m) => firstName(m.name));
-  const stats = [
-    { n: groups.discs.length, label: "Movies and shows" },
-    { n: groups.games.length, label: "Video games" },
-    { n: groups.board.length, label: "Board games" },
-    { n: groups.reading.length, label: "Books and comics" },
-    { n: services, label: "Subscriptions", href: "/settings" },
-  ];
+  const href = (change: { show?: Section; view?: string; players?: string }) => {
+    const next = { show, view: asList ? "list" : undefined, ...change };
+    const query = new URLSearchParams(Object.entries(next).filter((e): e is [string, string] => Boolean(e[1])));
+    return `/shelf${query.size ? `?${query}` : ""}`;
+  };
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <PageTitle sub={`What the household owns.${others.length ? ` Shared with ${others.join(" and ")}.` : ""}`}>Shelf</PageTitle>
-        <div className="flex flex-wrap gap-2">
-          <Link href="/shelf/scan" className={`${BUTTON_PRIMARY} flex-1 md:flex-none`}>
-            {aiConfigured() ? "Scan barcode or cover" : "Scan a barcode"}
-          </Link>
-          <Link href="/discover" className={`${BUTTON_QUIET} flex-1 md:flex-none`}>
-            Search instead
-          </Link>
-          <Link href="/shelf/import" className={`${BUTTON_QUIET} w-full md:w-auto`}>
-            Import games
-          </Link>
-        </div>
+    <div className="flex flex-col gap-3 md:gap-5">
+      <div className="flex items-center justify-between gap-4 md:items-end">
+        <PageTitle>Shelf</PageTitle>
+        <Link href="/shelf/scan" className={BUTTON_PRIMARY}>
+          {aiConfigured() ? "Scan a barcode or cover" : "Scan a barcode"}
+        </Link>
       </div>
 
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-5">
-        {stats.map((s) => {
-          const body = (
-            <>
-              <dd className="font-display text-[28px] leading-tight font-bold">{s.n}</dd>
-              <dt className="text-[13px] text-muted">{s.label}</dt>
-            </>
-          );
-          return s.href ? (
-            <Link key={s.label} href={s.href} className={`${CARD} flex flex-col-reverse p-4`}>
-              {body}
-            </Link>
-          ) : (
-            <div key={s.label} className={`${CARD} flex flex-col-reverse p-4`}>
-              {body}
-            </div>
-          );
-        })}
-      </dl>
+      <div className="flex flex-wrap items-center justify-between gap-x-6">
+        <p className="text-muted">
+          {total} {total === 1 ? "thing" : "things"}
+          {others.length > 0 && `, shared with ${others.join(" and ")}`}
+        </p>
+        {total > 0 && (
+          <div role="group" aria-label="View" className="flex gap-5">
+            <Chip href={href({ view: undefined })} active={!asList}>
+              On the shelf
+            </Chip>
+            <Chip href={href({ view: "list" })} active={asList}>
+              A to Z
+            </Chip>
+          </div>
+        )}
+      </div>
 
-      <ChipRow label="Section">
-        {sections.map(([s, label]) => (
-          <Chip key={s} href={`/shelf?show=${s}`} active={s === show}>
-            {label} · {groups[s].length}
+      {/* With every shelf in view, each one leads to the rest of itself. */}
+      {filled.length > 1 && (show || asList) && (
+        <ChipRow label="Section">
+          <Chip href={href({ show: undefined })} active={!show}>
+            Everything
           </Chip>
-        ))}
-      </ChipRow>
-
-      {show === "board" && groups.board.length > 0 && (
-        <Link href="/shelf/game-night" className={`${CARD} flex min-h-14 items-center justify-between gap-3 px-4 py-3`}>
-          <span>
-            <span className="block font-semibold">Game night</span>
-            <span className="block text-[13px] text-muted">Find what suits who is here and how long you have</span>
-          </span>
-          <span aria-hidden="true" className="text-xl text-muted">
-            ›
-          </span>
-        </Link>
+          {filled.map(([s, label]) => (
+            <Chip key={s} href={href({ show: s })} active={s === show}>
+              {label} {groups[s].length}
+            </Chip>
+          ))}
+        </ChipRow>
       )}
 
-      {show === "board" && groups.board.length > 0 && (
-        <div className="flex items-center gap-3">
-          <span className="text-[13px] text-muted">Players</span>
-          <ChipRow label="Players">
-            {PLAYER_FILTERS.map(([id, label]) => (
-              <Chip key={id} href={`/shelf?show=board${id === "any" ? "" : `&players=${id}`}`} active={players[0] === id}>
-                {label}
-              </Chip>
-            ))}
-          </ChipRow>
+      {show === "board" && (
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex items-center gap-4">
+            <span className="text-muted">Players</span>
+            <ChipRow label="Players">
+              {PLAYER_FILTERS.map(([id, label]) => (
+                <Chip key={id} href={href({ players: id === "any" ? undefined : id })} active={players[0] === id}>
+                  {label}
+                </Chip>
+              ))}
+            </ChipRow>
+          </div>
+          <Link href="/shelf/game-night" className={BUTTON_QUIET}>
+            Game night
+          </Link>
         </div>
       )}
 
-      {rows.length === 0 ? (
-        <Empty>
-          {show === "board"
-            ? groups.board.length
-              ? "No board game on the shelf fits that many players."
-              : "No board games yet. Scan one to add it."
-            : "Nothing here yet. Scan a barcode, or search for a title and choose “Add a copy”."}
-        </Empty>
+      {total === 0 ? (
+        <Empty>Nothing here yet. Scan a barcode, or search for a title and choose “Add a copy”.</Empty>
+      ) : bays.every((b) => b.items.length === 0) ? (
+        <Empty>No board game on the shelf fits that many players.</Empty>
+      ) : asList ? (
+        <AtoZ items={shown.flatMap(rowsOf).map((row) => ({ ...item(row), format: row.formats.join(", ") }))} />
       ) : (
-        <ul className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
-          {rows.map(({ first: c, formats }) => {
-            const name = c.name ?? c.label ?? "Unidentified";
-            const played = c.titleId ? plays.get(c.titleId) : undefined;
-            const note = !c.titleId
-              ? "Not matched yet. Tap to find it"
-              : show === "board"
-                ? [
-                    playersLabel(c.details),
-                    playTimeLabel(c),
-                    c.details?.isExpansion ? null : played ? `Played ${played.count} ${played.count === 1 ? "time" : "times"}` : "Not played yet",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : show === "reading"
-                  ? [c.details?.authors?.[0], c.year, c.myStatus && STATUS_LABELS[c.myStatus]].filter(Boolean).join(" · ")
-                  : c.myStatus
-                  ? STATUS_LABELS[c.myStatus]
-                  : metaLine({ kind: c.kind!, year: c.year, runtimeMinutes: c.runtimeMinutes, details: c.details });
-            const body = (
-              <>
-                <Poster name={name} url={c.posterUrl ?? (c.photoIds[0] ? photoUrl(c.photoIds[0]) : null)} sizes="36px" className="w-9" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-semibold">{name}</div>
-                  <div className="truncate text-[13px] text-muted">{[c.edition, note].filter(Boolean).join(" · ")}</div>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                  {/* In the board game section every tag would say the same. */}
-                  {show === "board"
-                    ? c.details?.isExpansion && <Tag>Expansion</Tag>
-                    : formats.slice(0, 2).map((f) => <Tag key={f}>{f}</Tag>)}
-                </div>
-              </>
-            );
-            const className = `${CARD} flex min-h-[68px] items-center gap-3 px-3 py-2.5`;
-            return (
-              <li key={c.titleId ?? c.copyId}>
-                <Link href={c.titleId ? `/title/${c.titleId}` : `/shelf/match/${c.copyId}`} className={className}>
-                  {body}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+        <Bookcase key={`${show}:${players[0]}`} bays={bays} whole={Boolean(show)} pull={pull} />
       )}
 
+      <p className="mt-2 flex flex-wrap gap-x-6 text-[15px] font-semibold">
+        <Link href="/discover" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
+          Add by searching
+        </Link>
+        <Link href="/shelf/import" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
+          Import games
+        </Link>
+      </p>
+    </div>
+  );
+}
+
+/** Everything by its first letter, leaving out "The" and "A". */
+function AtoZ({ items }: { items: (ShelfItem & { format: string })[] }) {
+  const letters = new Map<string, { sort: string; item: (typeof items)[number] }[]>();
+  const sorted = items.map((item) => ({ item, sort: item.name.replace(/^(the|an?) (?=\S)/i, "") })).sort((a, b) => byName.compare(a.sort, b.sort));
+  for (const row of sorted) {
+    const first = row.sort.normalize("NFD")[0].toUpperCase();
+    const letter = /[A-Z]/.test(first) ? first : "#";
+    letters.set(letter, [...(letters.get(letter) ?? []), row]);
+  }
+  return (
+    <div className="gap-9 md:columns-2 lg:columns-3">
+      {[...letters].map(([letter, rows]) => (
+        <section key={letter} aria-label={letter === "#" ? "Numbers and signs" : letter} className="flex border-t-2 border-ink">
+          <h2 className="w-11 shrink-0 text-3xl leading-[44px] font-black text-accent">{letter}</h2>
+          <ul className="min-w-0 flex-1 divide-y divide-line">
+            {rows.map(({ item }) => (
+              <li key={item.key} className="break-inside-avoid">
+                <Link href={item.href} className="flex min-h-11 items-center justify-between gap-3 py-1.5">
+                  <span className="min-w-0 text-lg leading-tight font-bold break-words">{item.name}</span>
+                  <span className="max-w-[45%] shrink-0 text-right text-[15px] leading-tight text-muted">{item.format}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

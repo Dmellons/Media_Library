@@ -9,6 +9,7 @@ import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
 import { copyLabel, metaLine, STATUS_LABELS, type Kind, type Source, type Scope, type Status } from "./labels";
+import type { PosterColors } from "./palette";
 import { showProgress, type ShowProgress } from "./progress";
 import type { ReadEntry } from "./read-api";
 
@@ -152,6 +153,7 @@ const titleColumns = {
     name: schema.titles.name,
     year: schema.titles.year,
     posterUrl: schema.titles.posterUrl,
+    posterColors: schema.titles.posterColors,
     runtimeMinutes: schema.titles.runtimeMinutes,
     details: schema.titles.details,
 };
@@ -256,6 +258,7 @@ export type TonightPick = {
     name: string;
     year: number | null;
     posterUrl: string | null;
+    posterColors: PosterColors | null;
     runtimeMinutes: number | null;
     details: schema.TitleDetails;
     where: Where;
@@ -418,6 +421,7 @@ export type ShelfCopy = {
     name: string | null;
     year: number | null;
     posterUrl: string | null;
+    posterColors: PosterColors | null;
     details: schema.TitleDetails | null;
     runtimeMinutes: number | null;
     myStatus: Status | null;
@@ -438,6 +442,7 @@ export async function shelf(viewer: Viewer) {
                 name: schema.titles.name,
                 year: schema.titles.year,
                 posterUrl: schema.titles.posterUrl,
+                posterColors: schema.titles.posterColors,
                 details: schema.titles.details,
                 runtimeMinutes: schema.titles.runtimeMinutes,
                 myStatus: schema.entries.status,

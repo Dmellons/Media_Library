@@ -4,7 +4,6 @@ import Link from "next/link";
 import { metaLine } from "@/lib/labels";
 import type { sharedRatings } from "@/lib/friends";
 import { Poster } from "./poster";
-import { CARD } from "./ui";
 
 export function Avatar({ name, url, size = 40 }: { name: string; url: string | null; size?: number }) {
   return url ? (
@@ -19,21 +18,21 @@ export function Avatar({ name, url, size = 40 }: { name: string; url: string | n
 /** Ratings friends shared, each leading to its title. `showName` says whose each one is. */
 export function RatingList({ rows, showName = false }: { rows: Awaited<ReturnType<typeof sharedRatings>>; showName?: boolean }) {
   return (
-    <ul className={`${CARD} divide-y divide-line px-3 md:px-4`}>
+    <ul className="divide-y divide-line border-b border-line">
       {rows.map((r) => (
         <li key={`${r.friendId}${r.titleId}`}>
           <Link href={`/title/${r.titleId}`} className="flex items-center gap-3 py-3">
             <Poster name={r.name} url={r.posterUrl} sizes="40px" className="w-10" />
             <div className="min-w-0 flex-1">
               <div className="truncate font-semibold">{r.name}</div>
-              <div className="truncate text-[13px] text-muted">{showName ? r.friendName : metaLine(r)}</div>
+              <div className="truncate text-sm text-muted">{showName ? r.friendName : metaLine(r)}</div>
             </div>
             <div className="shrink-0 text-right">
-              <div className="font-display text-lg leading-tight font-bold">
+              <div className="text-lg leading-tight font-bold">
                 {r.rating}
-                <span className="text-[13px] font-medium text-muted"> / 10</span>
+                <span className="text-sm font-medium text-muted"> / 10</span>
               </div>
-              {r.myRating && <div className="text-[13px] text-muted">You: {r.myRating}</div>}
+              {r.myRating && <div className="text-sm text-muted">You: {r.myRating}</div>}
             </div>
           </Link>
         </li>

@@ -28,8 +28,8 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <input type="hidden" name="on" value={String(on)} />
       <Submit
         aria-label={`${on ? "Add" : "Remove"} ${c.name}`}
-        className={`inline-flex min-h-11 items-center gap-2 rounded-full border py-1 pr-4 pl-1.5 font-medium ${
-          on ? "border-line-strong text-ink" : "border-accent bg-accent text-on-accent"
+        className={`inline-flex min-h-11 items-center gap-2 rounded-md py-1 pr-4 pl-1.5 font-semibold ${
+          on ? "bg-raised text-ink" : "bg-accent text-on-accent"
         }`}
       >
         <ServiceLogo name={c.name} logoUrl={c.logoUrl} size={30} />
@@ -51,7 +51,7 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
         ) : (
           <div className="flex flex-wrap gap-2">
             {household.hasPlex && (
-              <span className="inline-flex min-h-11 items-center gap-2 rounded-full border border-accent bg-accent py-1 pr-4 pl-1.5 font-medium text-on-accent">
+              <span className="inline-flex min-h-11 items-center gap-2 rounded-md bg-accent py-1 pr-4 pl-1.5 font-semibold text-on-accent">
                 <ServiceLogo name={PLEX_SERVICE.name} logoUrl={PLEX_SERVICE.logoUrl} size={30} />
                 {PLEX_SERVICE.name}
               </span>
@@ -62,15 +62,15 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
 
         {games.length > 0 && (
           <>
-            <h3 className="mt-2 text-xs font-semibold tracking-wider text-muted uppercase">Game subscriptions</h3>
+            <h3 className="mt-2 text-[15px] font-bold text-muted">Game subscriptions</h3>
             <div className="flex flex-wrap gap-2">{games.map((c) => toggle(c, true))}</div>
             {choices.some((c) => c.source === "playstation") && (
-              <p className="text-[13px] text-muted">PS Plus is saved, but games do not show as included with it yet: Sony publishes no list of them.</p>
+              <p className="text-sm text-muted">PS Plus is saved, but games do not show as included with it yet: Sony publishes no list of them.</p>
             )}
           </>
         )}
 
-        <h3 className="mt-2 text-xs font-semibold tracking-wider text-muted uppercase">Add a streaming service</h3>
+        <h3 className="mt-2 text-[15px] font-bold text-muted">Add a streaming service</h3>
         {params.services === "unavailable" && (
           <p role="alert" className={`${CARD} border border-line-strong px-4 py-3 text-sm`}>
             The list of services could not be fetched just now. Try again in a minute.
@@ -98,17 +98,17 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
       <section className="flex flex-col gap-3">
         <SectionTitle>Household</SectionTitle>
         <form action={saveHousehold} className={`${CARD} flex flex-col gap-4 p-4`}>
-          <label className="flex flex-col gap-1 text-[13px] text-muted">
+          <label className="flex flex-col gap-1 text-sm text-muted">
             Name
             <input name="name" defaultValue={household.name} maxLength={80} required className={FIELD} />
           </label>
-          <label className="flex flex-col gap-1 text-[13px] text-muted">
+          <label className="flex flex-col gap-1 text-sm text-muted">
             Country, as a two-letter code (US, GB, CA…). It decides which services a title is listed on.
             <input name="region" defaultValue={household.region} pattern="[A-Za-z]{2}" maxLength={2} required autoCapitalize="characters" className={`${FIELD} uppercase`} />
           </label>
           <Submit className={`${BUTTON_PRIMARY} self-start`}>Save</Submit>
         </form>
-        <ul className={`${CARD} divide-y divide-line px-4`}>
+        <ul className="divide-y divide-line border-b border-line">
           {household.members.map((m) => (
             <li key={m.id} className="py-3">
               {m.name}

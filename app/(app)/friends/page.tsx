@@ -21,7 +21,7 @@ const OUTCOMES: Record<AskOutcome, string> = {
 };
 
 const LATEST = 10;
-const TEXT_BUTTON = "min-h-11 px-2 text-[13px] text-muted underline";
+const TEXT_BUTTON = "min-h-11 px-2 text-sm text-muted underline";
 
 export default async function Friends({ searchParams }: PageProps<"/friends">) {
   const user = await requireUser();
@@ -53,7 +53,7 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
                   <Avatar name={r.name} url={r.avatarUrl} />
                   <div className="min-w-0">
                     <div className="truncate font-semibold">{r.name}</div>
-                    <div className="truncate text-[13px] text-muted">{r.email}</div>
+                    <div className="truncate text-sm text-muted">{r.email}</div>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -80,13 +80,13 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
         <SectionTitle>Your friends</SectionTitle>
         {friends.length === 0 && <p className="text-muted">Nobody yet. {isAdmin ? "Invite someone, or add a person who already has an account." : "Add someone who already has an account here."}</p>}
         {friends.length > 0 && (
-          <ul className={`${CARD} divide-y divide-line px-4`}>
+          <ul className="divide-y divide-line border-b border-line">
             {friends.map((f) => (
               <li key={f.id}>
                 <Link href={`/friends/${f.id}`} className="flex min-h-16 items-center gap-3 py-2">
                   <Avatar name={f.name} url={f.avatarUrl} />
                   <span className="min-w-0 flex-1 truncate font-semibold">{f.name}</span>
-                  <span className="shrink-0 text-[13px] text-muted">{f.shared ? ratings(f.shared) : "Nothing shared yet"}</span>
+                  <span className="shrink-0 text-sm text-muted">{f.shared ? ratings(f.shared) : "Nothing shared yet"}</span>
                 </Link>
               </li>
             ))}
@@ -95,7 +95,7 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
         {sent.length > 0 && (
           <ul className="flex flex-col">
             {sent.map((s) => (
-              <li key={s.id} className="flex items-center gap-2 text-[13px] text-muted">
+              <li key={s.id} className="flex items-center gap-2 text-sm text-muted">
                 <span className="min-w-0 truncate">Waiting for {s.email}</span>
                 <form action={removeFriend}>
                   <input type="hidden" name="userId" value={s.id} />
@@ -141,7 +141,7 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
               </form>
             )}
           </div>
-          <p className="text-[13px] text-muted">Either button covers the ratings you have and the ones you give later. You can still change any single one on its title page.</p>
+          <p className="text-sm text-muted">Either button covers the ratings you have and the ones you give later. You can still change any single one on its title page.</p>
         </div>
       </section>
 
@@ -153,7 +153,7 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
           </p>
         )}
         <form action={addFriend} className={`${CARD} flex flex-col gap-3 p-4`}>
-          <label className="flex flex-col gap-1 text-[13px] text-muted">
+          <label className="flex flex-col gap-1 text-sm text-muted">
             The email they sign in with. They&apos;ll see your name and email with the request.
             <input name="email" type="email" required maxLength={320} autoComplete="off" autoCapitalize="none" className={FIELD} />
           </label>
@@ -172,7 +172,7 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
                   <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-semibold">{i.label ? `For ${i.label}` : "Invitation"}</div>
-                      <div className="text-[13px] text-muted">{expiryLabel(i.expiresAt)}</div>
+                      <div className="text-sm text-muted">{expiryLabel(i.expiresAt)}</div>
                     </div>
                     <form action={withdrawInvite}>
                       <input type="hidden" name="inviteId" value={i.id} />
@@ -188,7 +188,7 @@ export default async function Friends({ searchParams }: PageProps<"/friends">) {
           )}
           {/* The key empties the field once a link has been made. */}
           <form key={invites[0]?.id} action={inviteSomeone} className={`${CARD} flex flex-col gap-3 p-4`}>
-            <label className="flex flex-col gap-1 text-[13px] text-muted">
+            <label className="flex flex-col gap-1 text-sm text-muted">
               Who is it for? (optional, only you see this)
               <input name="label" maxLength={60} autoComplete="off" className={FIELD} />
             </label>

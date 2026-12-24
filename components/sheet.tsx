@@ -40,8 +40,8 @@ export function Sheet({
       >
         <div className="flex flex-col gap-4 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
           <div className="flex items-center justify-between gap-4">
-            <h2 className="font-display text-xl font-bold">{title}</h2>
-            <button type="button" onClick={() => ref.current?.close()} className="min-h-11 rounded-lg px-3 text-muted">
+            <h2 className="text-xl font-bold">{title}</h2>
+            <button type="button" onClick={() => ref.current?.close()} className="min-h-11 rounded-md px-3 text-muted">
               Close
             </button>
           </div>

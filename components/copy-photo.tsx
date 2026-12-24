@@ -20,10 +20,10 @@ export function CopyPhotos({ ids, of, className }: { ids: string[]; of: string; 
         }
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- as above */}
-        <img src={photoUrl(id)} alt={name} loading="lazy" className="max-h-[65dvh] w-full rounded-lg object-contain" />
+        <img src={photoUrl(id)} alt={name} loading="lazy" className="max-h-[65dvh] w-full rounded-md object-contain" />
         <form action={removePhoto}>
           <input type="hidden" name="photoId" value={id} />
-          <Submit className="min-h-11 text-[13px] text-muted underline">Delete this photo</Submit>
+          <Submit className="min-h-11 text-sm text-muted underline">Delete this photo</Submit>
         </form>
       </Sheet>
     );

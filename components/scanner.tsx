@@ -11,7 +11,7 @@ import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
 import { PoweredByBgg } from "./bgg";
 import { Poster } from "./poster";
-import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD } from "./ui";
+import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, option } from "./ui";
 
 const FORMATS: Format[] = ["bluray_4k", "bluray", "dvd", "game_disc", "game_cartridge", "board_game", "hardcover", "paperback", "graphic_novel", "comic_issue", "audiobook"];
 
@@ -114,10 +114,10 @@ function Camera({ mode, onCode, onPhoto }: { mode: Mode; onCode: (code: string) 
 
   return (
     <div className="flex flex-col gap-3">
-      <div className={`relative w-full overflow-hidden rounded-xl bg-black md:aspect-video ${mode === "cover" ? "h-[38dvh]" : "aspect-[4/3]"}`}>
+      <div className={`relative w-full overflow-hidden rounded-md bg-black md:aspect-video ${mode === "cover" ? "h-[38dvh]" : "aspect-[4/3]"}`}>
         {/* A photo is of the whole frame, so all of it shows while a cover is lined up. */}
         <video ref={video} muted playsInline className={`h-full w-full ${mode === "cover" ? "object-contain" : "object-cover"}`} />
-        {state === "on" && mode === "barcode" && <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-lg border-2 border-accent/80" />}
+        {state === "on" && mode === "barcode" && <div aria-hidden="true" className="pointer-events-none absolute inset-x-8 top-1/2 h-24 -translate-y-1/2 rounded-md border-2 border-accent/80" />}
         {state !== "on" && (
           <p role="status" className="absolute inset-0 flex items-center justify-center p-6 text-center text-ink-soft">
             {state === "starting"
@@ -363,7 +363,7 @@ export function Scanner({ covers }: { covers: boolean }) {
   return (
     <div className="flex flex-col gap-5">
       {covers && !result && (
-        <div role="group" aria-label="What to scan" className="grid grid-cols-2 gap-1 rounded-[10px] bg-surface p-1">
+        <div role="group" aria-label="What to scan" className="grid grid-cols-2 gap-1 rounded-md bg-surface p-1">
           {(["barcode", "cover"] as const).map((m) => (
             <button
               key={m}
@@ -371,7 +371,7 @@ export function Scanner({ covers }: { covers: boolean }) {
               aria-pressed={mode === m}
               disabled={pending}
               onClick={() => switchTo(m)}
-              className={`min-h-11 rounded-lg font-medium ${mode === m ? "bg-accent text-on-accent" : "text-ink-soft"}`}
+              className={`min-h-11 rounded-md font-medium ${mode === m ? "bg-accent text-on-accent" : "text-ink-soft"}`}
             >
               {m === "barcode" ? "Barcode" : "Cover"}
             </button>
@@ -405,7 +405,7 @@ export function Scanner({ covers }: { covers: boolean }) {
           }}
           className="flex flex-col gap-2"
         >
-          <label htmlFor="code" className="text-[13px] text-muted">
+          <label htmlFor="code" className="text-sm text-muted">
             Or type the number under the bars. For a comic, add the five small digits beside them.
           </label>
           <div className="flex gap-2">
@@ -429,7 +429,7 @@ export function Scanner({ covers }: { covers: boolean }) {
       {pending && !result && (
         <div className="flex items-center gap-4">
           {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
-          {photo && <img src={photo.url} alt="" className="h-28 rounded-lg" />}
+          {photo && <img src={photo.url} alt="" className="h-28 rounded-md" />}
           <p role="status" className="text-muted">{mode === "cover" ? "Reading the cover…" : "Looking it up…"}</p>
         </div>
       )}
@@ -445,7 +445,7 @@ export function Scanner({ covers }: { covers: boolean }) {
             <div className="flex items-center gap-3">
               {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
               {photo && <img src={photo.url} alt="Your photo" className="h-20 rounded-md" />}
-              <p className="text-[13px] text-muted">
+              <p className="text-sm text-muted">
                 The cover reads “{result.rawTitle}”
                 {result.code && ` · barcode ${result.code}`}
                 {photo && <span className="block">Your photo is saved with the copy.</span>}
@@ -453,7 +453,7 @@ export function Scanner({ covers }: { covers: boolean }) {
             </div>
           )}
           {result.from === "barcode" && (
-            <p className="text-[13px] text-muted">
+            <p className="text-sm text-muted">
               Scanned {result.code}
               {result.confirmed.length
                 ? " · scanned here before"
@@ -491,7 +491,7 @@ export function Scanner({ covers }: { covers: boolean }) {
                   type="button"
                   aria-pressed={on}
                   onClick={() => setChoice({ type: "title", candidate: c })}
-                  className={`flex min-h-14 items-center gap-3 rounded-lg border px-2 py-1.5 text-left ${on ? "border-accent bg-[#2a2210]" : "border-line-strong"}`}
+                  className={`flex min-h-14 items-center gap-3 rounded-md border px-2 py-1.5 text-left ${on ? "border-accent bg-raised" : "border-line-strong"}`}
                 >
                   <Poster name={c.name} url={c.posterUrl} sizes="32px" className="w-8" />
                   <span>
@@ -543,12 +543,12 @@ export function Scanner({ covers }: { covers: boolean }) {
               type="button"
               aria-pressed={choice?.type === "none"}
               onClick={() => setChoice({ type: "none" })}
-              className={`min-h-11 rounded-lg border px-3 text-left ${choice?.type === "none" ? "border-accent bg-[#2a2210]" : "border-line-strong"}`}
+              className={`min-h-11 rounded-md border px-3 text-left ${choice?.type === "none" ? "border-accent bg-raised" : "border-line-strong"}`}
             >
               None of these: save it with just a name
             </button>
             {choice?.type === "none" && (
-              <label className="flex flex-col gap-1 text-[13px] text-muted">
+              <label className="flex flex-col gap-1 text-sm text-muted">
                 Name to show on the shelf
                 <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} className={FIELD} />
               </label>
@@ -567,9 +567,7 @@ export function Scanner({ covers }: { covers: boolean }) {
                   type="button"
                   aria-pressed={format === f}
                   onClick={() => pickFormat(f)}
-                  className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 font-medium whitespace-nowrap ${
-                    format === f ? "border-accent bg-accent text-on-accent" : "border-line-strong"
-                  }`}
+                  className={option(format === f)}
                 >
                   {FORMAT_LABELS[f]}
                 </button>
@@ -587,9 +585,7 @@ export function Scanner({ covers }: { covers: boolean }) {
                     type="button"
                     aria-pressed={platform === p}
                     onClick={() => setPlatform(platform === p ? null : p)}
-                    className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 font-medium whitespace-nowrap ${
-                      platform === p ? "border-accent bg-accent text-on-accent" : "border-line-strong"
-                    }`}
+                    className={option(platform === p)}
                   >
                     {p}
                   </button>
@@ -598,7 +594,7 @@ export function Scanner({ covers }: { covers: boolean }) {
             </fieldset>
           )}
 
-          <label className="flex flex-col gap-1 text-[13px] text-muted">
+          <label className="flex flex-col gap-1 text-sm text-muted">
             Edition (optional)
             <input value={edition} onChange={(e) => setEdition(e.target.value)} placeholder={kind === "book" || kind === "comic" ? "Signed, first printing, variant cover…" : "Steelbook, Collector's edition…"} maxLength={200} className={FIELD} />
           </label>
@@ -616,18 +612,18 @@ export function Scanner({ covers }: { covers: boolean }) {
               Skip
             </button>
           </div>
-          {(!format || !choice) && <p className="text-[13px] text-muted">Pick {!choice ? "the title" : ""}{!choice && !format ? " and " : ""}{!format ? "a format" : ""} to add it.</p>}
+          {(!format || !choice) && <p className="text-sm text-muted">Pick {!choice ? "the title" : ""}{!choice && !format ? " and " : ""}{!format ? "a format" : ""} to add it.</p>}
         </section>
       )}
 
       {added.length > 0 && (
         <section aria-label="Added this session" className="flex flex-col gap-2">
-          <h2 className="font-display text-lg font-bold">Added this session · {added.length}</h2>
-          <ul className={`${CARD} divide-y divide-line px-4`}>
+          <h2 className="text-lg font-bold">Added this session · {added.length}</h2>
+          <ul className="divide-y divide-line border-b border-line">
             {added.map((a, i) => (
               <li key={i} className="flex justify-between gap-4 py-2.5">
                 <span className="truncate">{a.name}</span>
-                <span className="shrink-0 text-[13px] text-muted">{a.format}</span>
+                <span className="shrink-0 text-sm text-muted">{a.format}</span>
               </li>
             ))}
           </ul>

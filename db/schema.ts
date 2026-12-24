@@ -25,6 +25,7 @@ import {
     uniqueIndex,
     uuid,
 } from "drizzle-orm/pg-core";
+import type { PosterColors } from "../lib/palette";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -329,6 +330,8 @@ export const titles = pgTable(
         overview: text("overview"),
         posterUrl: text("poster_url"),
         backdropUrl: text("backdrop_url"),
+        /** The colours of the poster, read by lib/poster-colors.ts. Empty until then. */
+        posterColors: jsonb("poster_colors").$type<PosterColors>(),
         /** Genre names, so the three sources can share one field. */
         genres: text("genres").array().notNull().default(sql`'{}'::text[]`),
         /** Film length, episode length, or typical play time. */

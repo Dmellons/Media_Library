@@ -67,7 +67,7 @@ async function Reading({ user, q, only }: { user: CurrentUser; q: string; only?:
         </ul>
       )}
       {results.length === 0 && failed.length === 0 && <Empty>No {what} found for “{q}”.</Empty>}
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         {only === "comics" && (metronConfigured() ? "Add a number to find one issue, such as “Saga #12”. " : "Single issues appear here once Metron is connected. ")}
         {only === "books" || !metronConfigured() ? "From Open Library." : "Single comics come from Metron, the rest from Open Library."}
       </p>
@@ -95,7 +95,7 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
       <PageTitle>Discover</PageTitle>
 
       <form action="/discover" role="search" className="flex flex-col gap-2">
-        <label htmlFor="q" className="text-[13px] text-muted">
+        <label htmlFor="q" className="text-sm text-muted">
           {board ? "Search movies, shows, games, books and comics" : "Search movies, shows, video games, books and comics"}
         </label>
         {only && <input type="hidden" name="in" value={only} />}
@@ -130,8 +130,8 @@ export default async function Discover({ searchParams }: PageProps<"/discover">)
               <SearchResult key={`${r.source}:${r.kind}:${r.sourceId}`} result={r} />
             ))}
           </ul>
-          <p className="text-[13px] text-muted">
-            A logo with a gold ring is a service your household pays for. A faded one carries the title, but you don&apos;t subscribe. Open a result to see the services by name, to
+          <p className="text-sm text-muted">
+            A logo with a bright outline is a service your household pays for. A faded one carries the title, but you don&apos;t subscribe. Open a result to see the services by name, to
             add a copy you own, or to give it a different status.
           </p>
         </>

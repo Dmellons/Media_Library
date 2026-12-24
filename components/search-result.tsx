@@ -8,7 +8,7 @@ import { Poster } from "./poster";
 import { Submit } from "./submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, ServiceBadges, Tag } from "./ui";
 
-const COLUMN_TITLE = "text-xs font-semibold tracking-wider text-muted uppercase";
+const COLUMN_TITLE = "text-[15px] font-bold text-muted";
 
 function openHref(r: Result): string {
   if (r.titleId) return `/title/${r.titleId}`;
@@ -24,11 +24,11 @@ export function SearchResult({ result: r }: { result: Result }) {
         <Poster name={r.name} url={r.posterUrl} sizes="56px" className="w-14" />
         <div className="min-w-0">
           <div className="font-semibold md:text-base">{r.name}</div>
-          <div className="text-[13px] text-muted">
+          <div className="text-sm text-muted">
             {KIND_LABELS[r.kind]}
             {r.year ? ` · ${r.year}` : ""}
           </div>
-          {r.note && <div className="text-[13px] text-muted">{r.note}</div>}
+          {r.note && <div className="text-sm text-muted">{r.note}</div>}
         </div>
       </Link>
       <div className="grid grid-cols-2 gap-3 md:w-[420px] md:shrink-0">

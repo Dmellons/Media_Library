@@ -23,7 +23,7 @@ const PROBLEMS: Record<string, string> = {
 export function AskForm({ asked, problem }: { asked: string; problem: string }) {
   return (
     <form action={askSuggestions} className="flex flex-col gap-2">
-      <label htmlFor="prompt" className="text-[13px] text-muted">
+      <label htmlFor="prompt" className="text-sm text-muted">
         Or ask for something
       </label>
       <div className="flex gap-2">
@@ -55,12 +55,12 @@ export function AskForm({ asked, problem }: { asked: string; problem: string }) 
 
 function WhereNote({ card }: { card: SuggestionCard }) {
   const have = whereLine(card.where);
-  if (have) return <p className="text-[13px] font-semibold text-good">{have}</p>;
+  if (have) return <p className="text-sm font-semibold text-good">{have}</p>;
   const elsewhere = subscriptionServices(card.where).map((s) => s.name);
   if (elsewhere.length === 0) return null;
   const shown = elsewhere.slice(0, 2).join(", ");
   return (
-    <p className="text-[13px] text-muted">
+    <p className="text-sm text-muted">
       On {shown}
       {elsewhere.length > 2 ? ` and ${elsewhere.length - 2} more` : ""}, not one of yours
     </p>
@@ -76,7 +76,7 @@ function Card({ card }: { card: SuggestionCard }) {
         <Poster name={card.name} url={card.posterUrl} sizes="80px" className="w-20 self-start" />
         <div className="flex min-w-0 flex-col gap-1">
           <h3 className="leading-snug font-semibold">{card.name}</h3>
-          <p className="text-[13px] text-muted">{metaLine(card)}</p>
+          <p className="text-sm text-muted">{metaLine(card)}</p>
           <WhereNote card={card} />
           {card.reason && <p className="mt-0.5 text-sm text-ink-soft">{card.reason}</p>}
         </div>
@@ -94,19 +94,19 @@ function Card({ card }: { card: SuggestionCard }) {
             Not for me
           </Submit>
         </form>
-        <Sheet label={<MoreIcon label={`More answers for ${card.name}`} />} title={card.name} buttonClassName={`${BUTTON_QUIET} w-11 shrink-0 px-0! ${card.moreLikeThis ? "border-accent text-accent" : ""}`}>
+        <Sheet label={<MoreIcon label={`More answers for ${card.name}`} />} title={card.name} buttonClassName={`${BUTTON_QUIET} w-11 shrink-0 px-0! ${card.moreLikeThis ? "text-accent" : ""}`}>
           <form action={rateSuggestion}>
             {hidden}
-            <Submit name="feedback" value={card.moreLikeThis ? "none" : "more_like_this"} aria-pressed={card.moreLikeThis} className={`${BUTTON_QUIET} w-full ${card.moreLikeThis ? "border-accent text-accent" : ""}`}>
+            <Submit name="feedback" value={card.moreLikeThis ? "none" : "more_like_this"} aria-pressed={card.moreLikeThis} className={`${BUTTON_QUIET} w-full ${card.moreLikeThis ? "text-accent" : ""}`}>
               {card.moreLikeThis ? "✓ More like this" : "More like this"}
             </Submit>
-            <p className="mt-2 text-[13px] text-muted">Your next suggestions will lean this way.</p>
+            <p className="mt-2 text-sm text-muted">Your next suggestions will lean this way.</p>
           </form>
           <form action={seenSuggestion} className="grid grid-cols-5 gap-2 border-t border-line pt-4">
             {hidden}
             <p className="col-span-5 font-semibold">Already {game ? "played" : "seen"} it? Rate it.</p>
             {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
-              <Submit key={n} name="rating" value={n} aria-label={`${n} out of 10`} className="min-h-12 rounded-lg border border-line-strong font-display text-lg font-bold">
+              <Submit key={n} name="rating" value={n} aria-label={`${n} out of 10`} className="min-h-12 rounded-md border border-line-strong text-lg font-bold">
                 {n}
               </Submit>
             ))}
@@ -147,7 +147,7 @@ async function Undo({ user }: { user: Viewer }) {
     <form action={rateSuggestion} role="status" className={`${CARD} flex items-center justify-between gap-3 py-1 pr-1 pl-4`}>
       <input type="hidden" name="titleId" value={last.titleId} />
       <span className="min-w-0 text-sm text-muted">{last.name} won&apos;t be suggested again.</span>
-      <Submit name="feedback" value="none" className="min-h-11 rounded-lg px-3 font-semibold text-accent">
+      <Submit name="feedback" value="none" className="min-h-11 rounded-md px-3 font-semibold text-accent">
         Undo
       </Submit>
     </form>

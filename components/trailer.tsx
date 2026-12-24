@@ -7,7 +7,7 @@ export function Trailer({ name, videoKey }: { name: string; videoKey: string }) 
   const [playing, setPlaying] = useState(false);
   return (
     <figure>
-      <div className="relative aspect-video overflow-hidden rounded-[10px] bg-raised">
+      <div className="relative aspect-video overflow-hidden rounded-md bg-raised">
         {playing ? (
           <iframe
             src={`https://www.youtube-nocookie.com/embed/${videoKey}?autoplay=1&playsinline=1`}
@@ -28,7 +28,7 @@ export function Trailer({ name, videoKey }: { name: string; videoKey: string }) 
           </button>
         )}
       </div>
-      <figcaption className="mt-2 truncate text-[13px] text-muted">{name}</figcaption>
+      <figcaption className="mt-2 truncate text-sm text-muted">{name}</figcaption>
     </figure>
   );
 }

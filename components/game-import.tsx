@@ -9,7 +9,7 @@ import type { FoundGame, ImportPick, OwnedCopy } from "@/lib/game-import";
 import { normalizeGameName, withoutConsoles, type GameChoice } from "@/lib/game-names";
 import { copyLabel } from "@/lib/labels";
 import { Poster } from "./poster";
-import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD } from "./ui";
+import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, option } from "./ui";
 
 type Source = "steam" | "playstation" | "xbox" | "shelf";
 const SOURCES: [Source, string][] = [
@@ -34,9 +34,6 @@ type Report = { added: number; already: number };
 /** Names looked up in one call, and games added in one call. */
 const LOOKUP = 8;
 const ADD = 50;
-
-const pill = (on: boolean) =>
-  `inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 font-medium whitespace-nowrap ${on ? "border-accent bg-accent text-on-accent" : "border-line-strong"}`;
 
 /** True when the household has this game in this form. A copy with no console noted could be it, so it counts. */
 function isOwned(game: Pick<FoundGame, "name" | "match" | "format" | "platform">, copies: OwnedCopy[]): boolean {
@@ -173,7 +170,7 @@ export function GameImport({ steamId }: { steamId: string | null }) {
       <div className="flex flex-col gap-6">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h2 ref={heading} tabIndex={-1} className="font-display text-[22px] font-bold outline-none">
+            <h2 ref={heading} tabIndex={-1} className="text-[22px] font-bold outline-none">
               {rows.length} {rows.length === 1 ? "game" : "games"} found
             </h2>
             <p className="mt-1 text-muted">Nothing is added until you press Add.</p>
@@ -264,7 +261,7 @@ export function GameImport({ steamId }: { steamId: string | null }) {
               setSource(id);
               setError(null);
             }}
-            className={pill(source === id)}
+            className={option(source === id)}
           >
             {label}
           </button>
@@ -287,7 +284,7 @@ export function GameImport({ steamId }: { steamId: string | null }) {
               </a>
               .
             </p>
-            <label className="flex flex-col gap-1 text-[13px] text-muted">
+            <label className="flex flex-col gap-1 text-sm text-muted">
               Steam profile address, name or id
               <input value={profile} onChange={(e) => setProfile(e.target.value)} required autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="steamcommunity.com/id/yourname" className={FIELD} />
             </label>
@@ -313,11 +310,11 @@ export function GameImport({ steamId }: { steamId: string | null }) {
               </li>
               <li>Copy everything on it and paste it here.</li>
             </ol>
-            <label className="flex flex-col gap-1 text-[13px] text-muted">
+            <label className="flex flex-col gap-1 text-sm text-muted">
               The code
               <input type="password" value={code} onChange={(e) => setCode(e.target.value)} required autoComplete="off" placeholder='{"npsso":"…"}' className={FIELD} />
             </label>
-            <p className="text-[13px] text-muted">This code works like a password for your account, so don&apos;t share it anywhere else. It is used once to read the list and is not saved.</p>
+            <p className="text-sm text-muted">This code works like a password for your account, so don&apos;t share it anywhere else. It is used once to read the list and is not saved.</p>
           </>
         )}
         {source === "xbox" && (
@@ -336,10 +333,10 @@ export function GameImport({ steamId }: { steamId: string | null }) {
           <>
             <p className="text-ink-soft">Type or paste your discs and cartridges, one on each line. Add the console in brackets where it differs from the one chosen here.</p>
             <fieldset className="flex min-w-0 flex-col gap-2">
-              <legend className="mb-2 text-[13px] text-muted">Console</legend>
+              <legend className="mb-2 text-sm text-muted">Console</legend>
               <div className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:px-0">
                 {CONSOLES.map(([label, value]) => (
-                  <button key={label} type="button" aria-pressed={platform === value} onClick={() => setPlatform(value)} className={pill(platform === value)}>
+                  <button key={label} type="button" aria-pressed={platform === value} onClick={() => setPlatform(value)} className={option(platform === value)}>
                     {label}
                   </button>
                 ))}
@@ -364,7 +361,7 @@ function pickOf(row: Row, match: GameChoice, copies: OwnedCopy[]): Partial<Row> 
 
 function ListField({ label, value, onChange, placeholder }: { label: string; value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
-    <label className="flex flex-col gap-1 text-[13px] text-muted">
+    <label className="flex flex-col gap-1 text-sm text-muted">
       {label}
       <textarea value={value} onChange={(e) => onChange(e.target.value)} required rows={8} spellCheck={false} placeholder={placeholder} className={`${FIELD} py-3`} />
     </label>
@@ -376,7 +373,7 @@ function Group({ title, count, hint, all, onAll, children }: { title: string; co
   return (
     <section aria-label={title} className="flex flex-col gap-2">
       <div className="flex min-h-11 items-center justify-between gap-4">
-        <h3 className="font-display text-lg font-bold">
+        <h3 className="text-lg font-bold">
           {title} · {count}
         </h3>
         {onAll && (
@@ -385,7 +382,7 @@ function Group({ title, count, hint, all, onAll, children }: { title: string; co
           </button>
         )}
       </div>
-      {hint && <p className="-mt-1 text-[13px] text-muted">{hint}</p>}
+      {hint && <p className="-mt-1 text-sm text-muted">{hint}</p>}
       <ul className={`${CARD} divide-y divide-line`}>{children}</ul>
     </section>
   );
@@ -406,13 +403,13 @@ function Ready({ row, onTick, onWrong }: { row: Row; onTick: (ticked: boolean) =
             {match.name}
             {match.year && <span className="font-normal text-muted"> ({match.year})</span>}
           </span>
-          <span className="block text-[13px] text-muted">
+          <span className="block text-sm text-muted">
             {detail(row)}
             {renamed && ` · listed as “${row.name}”`}
           </span>
         </span>
       </label>
-      <button type="button" onClick={onWrong} aria-label={`${match.name} is the wrong game`} className="inline-flex min-h-11 shrink-0 items-center px-2 text-[13px] text-muted underline">
+      <button type="button" onClick={onWrong} aria-label={`${match.name} is the wrong game`} className="inline-flex min-h-11 shrink-0 items-center px-2 text-sm text-muted underline">
         Wrong?
       </button>
     </li>
@@ -437,18 +434,18 @@ function Unsure({ row, onPick }: { row: Row; onPick: (match: GameChoice) => void
         <summary className="flex min-h-14 cursor-pointer items-center justify-between gap-3 px-4 py-2">
           <span className="min-w-0">
             <span className="block font-semibold">{row.name}</span>
-            <span className="block text-[13px] text-muted">{detail(row)}</span>
+            <span className="block text-sm text-muted">{detail(row)}</span>
           </span>
           <span className="shrink-0 text-accent">{shown.length ? "Choose" : "Search"}</span>
         </summary>
         <div className="flex flex-col gap-2 px-4 pb-4">
           {shown.map((c) => (
-            <button key={c.sourceId} type="button" onClick={() => onPick(c)} className="flex min-h-14 items-center gap-3 rounded-lg border border-line-strong px-2 py-1.5 text-left">
+            <button key={c.sourceId} type="button" onClick={() => onPick(c)} className="flex min-h-14 items-center gap-3 rounded-md border border-line-strong px-2 py-1.5 text-left">
               <Poster name={c.name} url={c.posterUrl} sizes="32px" className="w-8" />
               <span className="min-w-0">
                 <span className="font-semibold">{c.name}</span>
                 {c.year && <span className="text-muted"> ({c.year})</span>}
-                <span className="block truncate text-[13px] text-muted">{c.platforms.join(", ")}</span>
+                <span className="block truncate text-sm text-muted">{c.platforms.join(", ")}</span>
               </span>
             </button>
           ))}

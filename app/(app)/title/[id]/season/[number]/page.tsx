@@ -4,11 +4,14 @@ import { notFound } from "next/navigation";
 import { watchedThrough } from "@/app/actions";
 import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
-import { BUTTON_QUIET, CARD, Chip, ChipRow, Empty } from "@/components/ui";
+import { Tint } from "@/components/tint";
+import { BUTTON_QUIET, Chip, ChipRow, Empty } from "@/components/ui";
 import type { Episode } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
 import { actorSearchUrl, dateLabel, hasAired, runtimeLabel } from "@/lib/labels";
+import { colorsOf } from "@/lib/palette";
+import { withColors } from "@/lib/poster-colors";
 import { canTrack, hasWatched } from "@/lib/progress";
 import { getTitle, showPosition, titleSeasons } from "@/lib/queries";
 
@@ -29,20 +32,22 @@ export default async function SeasonPage({ params }: Props) {
   let title = await getTitle(id);
   if (!title || title.kind !== "tv" || number === null) notFound();
   if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
+  title = await withColors(title);
 
   const [season, seasons, position] = await Promise.all([seasonWithEpisodes(title, number), titleSeasons(title.id), showPosition(user, title.id)]);
   if (!season) notFound();
 
   return (
+    <Tint color={colorsOf(title).tint}>
     <article className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
         <Link href={`/title/${title.id}`} className="inline-flex min-h-11 items-center gap-2 self-start text-muted">
           <span aria-hidden="true">‹</span> {title.name}
         </Link>
         <div className="flex gap-4 md:gap-7">
-          <Poster name={season.name} url={season.posterUrl ?? title.posterUrl} sizes="(min-width: 768px) 140px, 88px" className="w-[88px] self-start rounded-[10px] md:w-[140px]" priority />
+          <Poster name={season.name} url={season.posterUrl ?? title.posterUrl} sizes="(min-width: 768px) 140px, 88px" className="w-[88px] self-start rounded-md md:w-[140px]" priority />
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-2xl leading-tight font-bold md:text-[40px]">{season.name}</h1>
+            <h1 className="text-4xl leading-none font-black tracking-[-0.04em] md:text-7xl md:tracking-[-0.05em]">{season.name}</h1>
             <p className="mt-1 text-muted">
               {[season.airDate?.slice(0, 4), `${season.episodeCount} episode${season.episodeCount === 1 ? "" : "s"}`].filter(Boolean).join(" · ")}
             </p>
@@ -65,7 +70,7 @@ export default async function SeasonPage({ params }: Props) {
       {season.episodes.length === 0 ? (
         <Empty>{season.episodesReadAt ? "No episodes have been announced yet." : "The episode list could not be read just now. Try again in a minute."}</Empty>
       ) : (
-        <ol aria-label="Episodes" className={`${CARD} divide-y divide-line`}>
+        <ol aria-label="Episodes" className="divide-y divide-line border-t-[3px] border-ink">
           {season.episodes.map((e) => (
             <li key={e.number}>
               <EpisodeRow
@@ -80,6 +85,7 @@ export default async function SeasonPage({ params }: Props) {
         </ol>
       )}
     </article>
+    </Tint>
   );
 }
 
@@ -90,32 +96,32 @@ function EpisodeRow({ episode: e, titleId, season, watched, trackable }: { episo
   const aired = hasAired(e.airDate);
   return (
     <details className="group">
-      <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
-        <span className="w-6 shrink-0 text-center font-display font-bold text-muted">{e.number}</span>
+      <summary className="flex cursor-pointer list-none items-center gap-3 py-3 [&::-webkit-details-marker]:hidden">
+        <span className="w-6 shrink-0 text-center font-bold text-muted">{e.number}</span>
         <span className="min-w-0 flex-1">
-          <span className="block font-semibold">{e.name}</span>
-          <span className="block text-[13px] text-muted">
+          <span className="block text-lg leading-tight font-bold">{e.name}</span>
+          <span className="block text-sm text-muted">
             {[e.airDate ? `${aired ? "" : "Airs "}${dateLabel(e.airDate)}` : "No date yet", runtimeLabel(e.runtimeMinutes), e.type && TYPE_LABELS[e.type]].filter(Boolean).join(" · ")}
           </span>
         </span>
-        {watched && <span className="text-[13px] font-semibold text-good">Watched</span>}
+        {watched && <span className="text-sm font-semibold text-good">Watched</span>}
         <span aria-hidden="true" className="text-xl text-muted transition-transform group-open:rotate-90">
           ›
         </span>
       </summary>
-      <div className="flex flex-col gap-3 px-4 pb-5 md:pl-[52px]">
+      <div className="flex flex-col gap-3 pb-5 pl-9">
         {e.stillUrl && (
           // eslint-disable-next-line @next/next/no-img-element -- straight from TMDB, see lib/artwork.ts
-          <img src={e.stillUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="aspect-video w-full max-w-[420px] rounded-[10px] bg-raised object-cover" />
+          <img src={e.stillUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="aspect-video w-full max-w-[420px] rounded-md bg-raised object-cover" />
         )}
         <p className="max-w-prose text-ink-soft">{e.overview ?? "No synopsis yet."}</p>
-        <dl className="flex flex-col gap-1 text-[13px]">
+        <dl className="flex flex-col gap-1 text-sm">
           <Credit label="Directed by" names={e.directors} />
           <Credit label="Written by" names={e.writers} />
           <Credit label="TMDB score" names={e.score && [`${e.score.value} / 10`]} />
         </dl>
         {e.guests && (
-          <div className="text-[13px]">
+          <div className="text-sm">
             <h3 className="text-muted">Guests</h3>
             <ul className="flex flex-wrap gap-x-5">
               {e.guests.map((g, i) => (

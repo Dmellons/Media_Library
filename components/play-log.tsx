@@ -29,7 +29,7 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
       <input type="hidden" name="players" value={JSON.stringify(atTable.map(({ userId, guestName, won }) => ({ userId, guestName, won })))} />
 
       <fieldset className="flex min-w-0 flex-col gap-2">
-        <legend className="mb-2 text-[13px] text-muted">Who played, and who won</legend>
+        <legend className="mb-2 text-sm text-muted">Who played, and who won</legend>
         <ul className="flex flex-col gap-2">
           {players.map((p) => (
             <li key={p.key} className="flex gap-2">
@@ -37,7 +37,7 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
                 type="button"
                 aria-pressed={p.playing}
                 onClick={() => change(p.key, { playing: !p.playing, won: false })}
-                className={`min-h-12 min-w-0 flex-1 truncate rounded-lg border px-4 text-left font-medium ${p.playing ? "border-accent text-ink" : "border-line-strong text-muted line-through"}`}
+                className={`min-h-12 min-w-0 flex-1 truncate rounded-md border px-4 text-left font-medium ${p.playing ? "border-accent text-ink" : "border-line-strong text-muted line-through"}`}
               >
                 {p.name}
               </button>
@@ -47,7 +47,7 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
                 aria-label={`${p.name} won`}
                 disabled={!p.playing}
                 onClick={() => change(p.key, { won: !p.won })}
-                className={`min-h-12 w-20 shrink-0 rounded-lg border font-semibold disabled:opacity-40 ${p.won ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted"}`}
+                className={`min-h-12 w-20 shrink-0 rounded-md border font-semibold disabled:opacity-40 ${p.won ? "border-accent bg-accent text-on-accent" : "border-line-strong text-muted"}`}
               >
                 Won
               </button>
@@ -57,7 +57,7 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
         {recent.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {recent.map((g) => (
-              <button key={g} type="button" onClick={() => addGuest(g)} className="inline-flex min-h-11 items-center rounded-full border border-line-strong px-4">
+              <button key={g} type="button" onClick={() => addGuest(g)} className="inline-flex min-h-11 items-center rounded-md bg-raised px-4 font-semibold">
                 + {g}
               </button>
             ))}
@@ -86,16 +86,16 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
       </fieldset>
 
       <div className="grid grid-cols-2 gap-3">
-        <label className="flex min-w-0 flex-col gap-1 text-[13px] text-muted">
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-muted">
           Date
           <input name="date" type="date" required defaultValue={today} max={today} className={`${FIELD} min-w-0 appearance-none`} />
         </label>
-        <label className="flex min-w-0 flex-col gap-1 text-[13px] text-muted">
+        <label className="flex min-w-0 flex-col gap-1 text-sm text-muted">
           Minutes (optional)
           <input name="minutes" type="number" inputMode="numeric" min={1} max={2880} className={FIELD} />
         </label>
       </div>
-      <label className="flex flex-col gap-1 text-[13px] text-muted">
+      <label className="flex flex-col gap-1 text-sm text-muted">
         Note (optional)
         <input name="notes" maxLength={500} placeholder="Scores, house rules, a close finish…" className={FIELD} />
       </label>

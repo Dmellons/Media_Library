@@ -15,7 +15,7 @@ const TABS = [
 ];
 const SEARCH_ICON = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-4.5-4.5";
 const BACK_ICON = "M15 5l-7 7 7 7";
-const TAB = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-[10px] text-xs font-semibold";
+const TAB = "flex min-h-14 flex-1 flex-col items-center justify-center gap-1 rounded-md text-[13px]";
 
 function Icon({ path }: { path: string }) {
   return (
@@ -34,19 +34,17 @@ function useActive() {
 export function TopNav({ requests }: { requests: number }) {
   const active = useActive();
   return (
-    <nav aria-label="Main" className="hidden flex-1 gap-1.5 md:flex">
+    <nav aria-label="Main" className="hidden flex-1 gap-7 md:flex">
       {[...TABS, { href: "/friends", label: "Friends" }].map((tab) => (
         <Link
           key={tab.href}
           href={tab.href}
           aria-current={active(tab.href) ? "page" : undefined}
-          className={`inline-flex min-h-11 items-center rounded-lg px-4 font-medium ${
-            active(tab.href) ? "bg-raised text-white" : "text-ink-soft hover:bg-surface"
-          }`}
+          className={`inline-flex min-h-11 items-center text-[17px] ${active(tab.href) ? "font-extrabold text-accent" : "font-medium hover:text-accent"}`}
         >
           {tab.label}
           {tab.href === "/friends" && requests > 0 && (
-            <span className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-accent px-1.5 text-xs font-semibold text-on-accent">
+            <span className="ml-2 inline-flex min-w-5 justify-center rounded-full bg-accent px-1.5 text-[13px] font-semibold text-on-accent">
               {requests}
               <span className="sr-only"> waiting for an answer</span>
             </span>
@@ -60,7 +58,7 @@ export function TopNav({ requests }: { requests: number }) {
 export function BottomNav() {
   const active = useActive();
   const tabs = TABS.map((tab) => (
-    <Link key={tab.href} href={tab.href} aria-current={active(tab.href) ? "page" : undefined} className={`${TAB} ${active(tab.href) ? "text-accent" : "text-muted"}`}>
+    <Link key={tab.href} href={tab.href} aria-current={active(tab.href) ? "page" : undefined} className={`${TAB} ${active(tab.href) ? "font-extrabold text-accent" : "font-medium text-muted"}`}>
       <Icon path={tab.icon} />
       {tab.label}
     </Link>
@@ -68,11 +66,11 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Main"
-      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-[#14171c] px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-ground px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
     >
       {tabs.slice(0, 2)}
       {/* In the middle, where either thumb reaches it. */}
-      <SearchButton className={`${TAB} text-ink`}>
+      <SearchButton className={`${TAB} font-medium text-muted`}>
         <Icon path={SEARCH_ICON} />
         Search
       </SearchButton>
@@ -99,7 +97,7 @@ export function BackButton() {
       type="button"
       aria-label="Back"
       onClick={() => (canGoBack() ? router.back() : router.push(parent))}
-      className="-ml-3 inline-flex size-11 items-center justify-center rounded-lg text-ink-soft md:hidden"
+      className="-ml-3 inline-flex size-11 items-center justify-center rounded-md text-ink-soft md:hidden"
     >
       <Icon path={BACK_ICON} />
     </button>

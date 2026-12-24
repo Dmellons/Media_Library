@@ -7,6 +7,7 @@
 // written to availability_events, which is what "Changes on your services"
 // reads.
 import "server-only";
+import { after } from "next/server";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { GAME_PASS_TIERS, gamePassCatalogue, tiersFor } from "./gamepass";
@@ -326,6 +327,25 @@ export async function refreshIfStale(title: { id: string; kind: Kind; source: So
     }
 }
 
+const RETRY_MS = 60 * 60 * 1000;
+/** When each title was last asked for by readDetailsLater(), so a title TMDB cannot give is not asked for on every visit. */
+const asked = new Map<string, number>();
+
+/**
+ * Reads the artwork and details of titles that have only a name so far, once
+ * the page has been sent. A title new to Plex is one until the daily job reaches it.
+ */
+export function readDetailsLater(titles: Parameters<typeof refreshIfStale>[0][]): void {
+    const waiting = titles.filter((t) => !t.refreshedAt && Date.now() - (asked.get(t.id) ?? 0) > RETRY_MS);
+    if (waiting.length === 0) return;
+    for (const t of waiting) asked.set(t.id, Date.now());
+    after(async () => {
+        await Promise.all(Array.from({ length: 3 }, async () => {
+            for (let t = waiting.shift(); t; t = waiting.shift()) if (await refreshIfStale(t)) asked.delete(t.id);
+        }));
+    });
+}
+
 /**
  * One season of a show with its episodes, reading them from TMDB if they have
  * not been read today. If TMDB cannot be reached, whatever was read last is
@@ -463,8 +483,12 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
             sql`(${wanted} or exists (select 1 from ${schema.plexItems} where ${schema.plexItems.titleId} = ${schema.titles.id}))`,
         ))
         // A Plex library is thousands of titles, so what people track comes first and
-        // the rest of the run works through the ones that are only on Plex.
-        .orderBy(sql`${wanted} desc`, sql`${schema.titles.refreshedAt} asc nulls first`)
+        // the rest of the run works through the ones that are only on Plex, the newest there first.
+        .orderBy(
+            sql`${wanted} desc`,
+            sql`${schema.titles.refreshedAt} asc nulls first`,
+            sql`(select max(${schema.plexItems.addedAt}) from ${schema.plexItems} where ${schema.plexItems.titleId} = ${schema.titles.id}) desc nulls last`,
+        )
         .limit(limit);
     for (const { id } of due) {
         try {

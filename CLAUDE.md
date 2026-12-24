@@ -99,6 +99,9 @@ Done:
   `scripts/fake-plex.mjs` only, not yet the real server.
   A title on Plex lists it first under "Streaming on" (`PLEX_SERVICE` in
   `lib/queries.ts`); TMDB's own "Plex" is shown as "Plex free channels".
+  Tonight lists what was added in the last 30 days (`newOnPlex` in `lib/queries.ts`),
+  by the date Plex gives, so it is as fresh as the last sync, and a show counts when it
+  first arrives, not for each new episode.
 - Game import at `/shelf/import` (`components/game-import.tsx`,
   `app/import-actions.ts`, `lib/game-import.ts`, `lib/stores.ts`,
   `lib/game-names.ts`): Steam, PlayStation, a pasted Xbox order history, or a

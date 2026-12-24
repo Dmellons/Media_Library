@@ -6,10 +6,11 @@ import { Themed } from "@/components/tint";
 import { TonightPicks } from "@/components/tonight";
 import { BUTTON_QUIET, Chip, Empty, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
+import { readDetailsLater } from "@/lib/catalog";
 import { KIND_LABELS } from "@/lib/labels";
 import { NIGHT, colorsOf } from "@/lib/palette";
 import { readColorsLater, withColors } from "@/lib/poster-colors";
-import { getHousehold, serviceChanges, subscriptionServices, tonightPicks, upNext } from "@/lib/queries";
+import { getHousehold, newOnPlex, serviceChanges, subscriptionServices, tonightPicks, upNext } from "@/lib/queries";
 import { SLOTS, lengthLine, slotOf, startFrom } from "@/lib/tonight";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -24,7 +25,8 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
   const shared = household.members.length > 1;
   const together = shared && (await searchParams).who === "us";
 
-  const [{ picks, queued }, next, changes] = await Promise.all([tonightPicks(user, together), upNext(user), serviceChanges(user)]);
+  const [{ picks, queued }, next, changes, arrivals] = await Promise.all([tonightPicks(user, together), upNext(user), serviceChanges(user), household.hasPlex ? newOnPlex(user) : []]);
+  readDetailsLater(arrivals);
 
   // The evening opens on something to watch, when there is anything.
   const first = picks.find((t) => t.kind === "movie" || t.kind === "tv") ?? picks[0];
@@ -49,6 +51,29 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
 
   const rest = (
     <div className="grid grid-cols-1 items-start gap-9 md:grid-cols-2 md:gap-7">
+      {household.hasPlex && (
+        <section className="min-w-0 md:col-span-2">
+          <SectionTitle>New to Plex</SectionTitle>
+          {arrivals.length === 0 ? (
+            <p className="mt-2 text-muted">Nothing has been added in the last month.</p>
+          ) : (
+            <ul className="-mx-4 mt-3 flex gap-3 overflow-x-auto overscroll-x-contain px-4 py-1 md:-mx-1 md:gap-4 md:px-1">
+              {arrivals.map((t) => (
+                <li key={t.id} className="w-28 shrink-0 md:w-36">
+                  <Link href={`/title/${t.id}`} className="block">
+                    <Poster name={t.name} url={t.posterUrl} sizes="(min-width: 768px) 144px, 112px" className="w-full rounded-md!" />
+                    <div className="mt-2 line-clamp-2 text-base leading-tight font-extrabold tracking-tight break-words">{t.name}</div>
+                    <div className="mt-0.5 text-sm text-muted">
+                      {KIND_LABELS[t.kind]}, {ago(t.addedAt)}
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
       <section>
         <SectionTitle>Up next</SectionTitle>
         {next.length === 0 && <p className="mt-2 text-muted">Nothing in progress. Start something and it stays here until you finish it.</p>}

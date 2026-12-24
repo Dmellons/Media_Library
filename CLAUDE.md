@@ -156,6 +156,18 @@ Done:
   Chromium with stand-ins, not yet on the live site or a real iPhone. Cloudflare
   adds its Web Analytics script to live pages, so the policy allows that one.
 
+- The dark "shelf" design, chosen by David: heavy Libre Franklin headings, thin
+  rules, underlined tabs (`tab`) rather than pills, one dark theme (tokens in
+  `app/globals.css`). Tonight and title pages take their colour from the poster
+  (`lib/palette.ts`, `components/tint.tsx`); the server reads it from the smallest
+  poster once and saves it (`lib/poster-colors.ts`, `titles.poster_colors`). The
+  Shelf stands everything on planks (`components/bookcase.tsx`) with drawn spines
+  (`lib/spine.ts`); pressing one pulls it out, and `/shelf?pull=<title id>` does so
+  on arrival. Needs migration `0008_poster_colors` and the `sharp` package: run
+  `npm ci` and `npm run db:migrate` before restarting on this code. Tested on
+  invented data with stand-in posters and services, not real ones, the migrated
+  data or a real phone.
+
 - Friends and invitations (`/friends`, `/invite/[token]`, `lib/friends.ts`,
   `app/friend-actions.ts`). Needs migration `0006_friends`: run `npm run db:migrate`
   before restarting on this code. A friend may see shared ratings and nothing

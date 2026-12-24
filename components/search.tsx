@@ -96,7 +96,7 @@ export function SearchButton({ className, children }: { className: string; child
             spellCheck={false}
             className={FIELD}
           />
-          <button type="button" onClick={() => dialog.current?.close()} className="min-h-12 shrink-0 rounded-lg px-3 text-ink-soft">
+          <button type="button" onClick={() => dialog.current?.close()} className="min-h-12 shrink-0 rounded-md px-3 text-ink-soft">
             Cancel
           </button>
         </form>
@@ -124,7 +124,7 @@ function Mine({ answer, current, onOpen }: { answer: Answer | null; current: str
   const settled = answer.q === current;
   return (
     <section aria-label="In your library" aria-busy={!settled} className="flex flex-col gap-2">
-      <h2 className="text-xs font-semibold tracking-wider text-muted uppercase">Yours</h2>
+      <h2 className="text-[15px] font-bold text-muted">Yours</h2>
       <p role="status" className={answer.titles?.length ? "sr-only" : "text-muted"}>
         {answer.titles === null
           ? "Your titles could not be searched just now."
@@ -139,8 +139,8 @@ function Mine({ answer, current, onOpen }: { answer: Answer | null; current: str
               <Poster name={t.name} url={t.posterUrl} sizes="40px" className="w-10" />
               <div className="min-w-0 flex-1">
                 <div className="truncate font-semibold">{t.name}</div>
-                <div className="truncate text-[13px] text-muted">{t.meta}</div>
-                {t.note && <div className="truncate text-[13px] text-ink-soft">{t.note}</div>}
+                <div className="truncate text-sm text-muted">{t.meta}</div>
+                {t.note && <div className="truncate text-sm text-ink-soft">{t.note}</div>}
               </div>
             </Link>
           </li>

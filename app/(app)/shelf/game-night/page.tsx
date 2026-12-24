@@ -49,7 +49,7 @@ export default async function GameNight({ searchParams }: PageProps<"/shelf/game
 
       <div className="flex flex-col gap-4">
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-muted">Players</span>
+          <span className="text-sm text-muted">Players</span>
           <ChipRow label="Players">
             {PLAYERS.map((n) => (
               <Chip key={n} href={href({ players: String(n) })} active={players === n}>
@@ -62,7 +62,7 @@ export default async function GameNight({ searchParams }: PageProps<"/shelf/game
           </ChipRow>
         </div>
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-muted">Time</span>
+          <span className="text-sm text-muted">Time</span>
           <ChipRow label="Time">
             <Chip href={href({ time: "" })} active={!filter.minutes}>
               Any
@@ -75,7 +75,7 @@ export default async function GameNight({ searchParams }: PageProps<"/shelf/game
           </ChipRow>
         </div>
         <div className="flex flex-col gap-1.5">
-          <span className="text-[13px] text-muted">Difficulty</span>
+          <span className="text-sm text-muted">Difficulty</span>
           <ChipRow label="Difficulty">
             <Chip href={href({ weight: "" })} active={!filter.weight}>
               Any
@@ -113,8 +113,8 @@ export default async function GameNight({ searchParams }: PageProps<"/shelf/game
                 <Poster name={g.name} url={g.posterUrl} sizes="72px" className="w-18" square />
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <span className="font-semibold">{g.name}</span>
-                  <span className="text-[13px] text-muted">{[playersLabel(g.details), playTimeLabel(g)].filter(Boolean).join(" · ")}</span>
-                  <span className="text-[13px] text-muted">{g.lastPlayed ? `Last played ${dateLabel(g.lastPlayed.toISOString())}` : "Not played yet"}</span>
+                  <span className="text-sm text-muted">{[playersLabel(g.details), playTimeLabel(g)].filter(Boolean).join(" · ")}</span>
+                  <span className="text-sm text-muted">{g.lastPlayed ? `Last played ${dateLabel(g.lastPlayed.toISOString())}` : "Not played yet"}</span>
                   {g.fit && g.fit !== "fits" && (
                     <span>
                       <Tag tone={g.fit === "best" ? "service" : "owned"}>
@@ -129,7 +129,7 @@ export default async function GameNight({ searchParams }: PageProps<"/shelf/game
         </ul>
       )}
       {unread > 0 && (
-        <p className="text-[13px] text-muted">
+        <p className="text-sm text-muted">
           {unread} {unread === 1 ? "game has" : "games have"} no player count yet, so {unread === 1 ? "it shows" : "they show"} only under “Any”.
         </p>
       )}

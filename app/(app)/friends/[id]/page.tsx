@@ -33,7 +33,7 @@ export default async function Friend({ params, searchParams }: PageProps<"/frien
     <div className="flex max-w-2xl flex-col gap-5">
       <div className="flex items-center gap-4">
         <Avatar name={friend.name} url={friend.avatarUrl} size={56} />
-        <h1 className="min-w-0 font-display text-3xl leading-tight font-bold break-words">{friend.name}</h1>
+        <h1 className="min-w-0 text-3xl leading-tight font-bold break-words">{friend.name}</h1>
       </div>
 
       {rows.length === 0 ? (
@@ -58,7 +58,7 @@ export default async function Friend({ params, searchParams }: PageProps<"/frien
       )}
 
       <div className="border-t border-line pt-4">
-        <Sheet label="Remove friend" title={`Remove ${friend.name}?`} buttonClassName="min-h-11 text-[13px] text-muted underline">
+        <Sheet label="Remove friend" title={`Remove ${friend.name}?`} buttonClassName="min-h-11 text-sm text-muted underline">
           <form action={removeFriend} className="flex flex-col gap-4">
             <input type="hidden" name="userId" value={friend.id} />
             <input type="hidden" name="then" value="friends" />

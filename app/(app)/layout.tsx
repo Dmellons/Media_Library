@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { requestCount } from "@/lib/friends";
 import { firstName, getHousehold } from "@/lib/queries";
 
-const MENU_ROW = "flex min-h-14 flex-col justify-center rounded-lg";
+const MENU_ROW = "flex min-h-14 flex-col justify-center rounded-md";
 
 // The frame around every signed-in screen: a header, the four tabs, and room
 // at the bottom of a phone screen for the tab bar. On a phone the header stays
@@ -35,16 +35,16 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <>
-      <header className="sticky top-0 z-20 flex items-center gap-x-1 gap-y-3 border-b border-line bg-ground px-4 py-2 md:static md:gap-x-7 md:px-8 md:py-3">
+      <header className="sticky top-0 z-20 flex items-center gap-x-1 bg-ground px-4 pt-1.5 md:static md:mx-auto md:w-full md:max-w-[1244px] md:gap-x-8 md:px-8 md:pt-3">
         <BackButton />
-        <Link href="/" className="inline-flex min-h-11 items-center font-display text-xl font-bold">
+        <Link href="/" className="inline-flex min-h-11 items-center text-[17px] font-extrabold tracking-tight md:text-lg">
           Media Library
         </Link>
         <TopNav requests={requests} />
         <Link
           href="/settings"
           aria-label={`Settings for ${household.name}`}
-          className="ml-auto hidden min-h-11 items-center gap-3 rounded-lg text-sm text-muted md:inline-flex"
+          className="ml-auto hidden min-h-11 items-center gap-3 rounded-md text-sm text-muted md:inline-flex"
         >
           <span className="hidden lg:inline">
             {household.name} · {firstName(user.name)}
@@ -66,7 +66,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             }
             title={household.name}
             buttonLabel={waiting ? `Menu, ${waiting}` : "Menu"}
-            buttonClassName="inline-flex min-h-11 items-center gap-1.5 rounded-lg text-muted"
+            buttonClassName="inline-flex min-h-11 items-center gap-1.5 rounded-md text-muted"
           >
             <nav aria-label="More">
               <ul className="flex flex-col divide-y divide-line">
@@ -74,19 +74,20 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
                   <li key={item.href}>
                     <Link href={item.href} className={MENU_ROW}>
                       <span className="font-semibold">{item.label}</span>
-                      <span className={`text-[13px] ${"news" in item && item.news ? "font-semibold text-accent" : "text-muted"}`}>{item.about}</span>
+                      <span className={`text-sm ${"news" in item && item.news ? "font-semibold text-accent" : "text-muted"}`}>{item.about}</span>
                     </Link>
                   </li>
                 ))}
               </ul>
             </nav>
             <form action="/api/auth/signout" method="post" className="border-t border-line pt-2">
-              <button className="min-h-11 w-full rounded-lg text-left text-muted">Sign out</button>
+              <button className="min-h-11 w-full rounded-md text-left text-muted">Sign out</button>
             </form>
           </Sheet>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-[1180px] flex-1 px-4 pt-5 pb-28 md:p-8">{children}</main>
+      <div aria-hidden="true" className="mx-8 hidden border-b-[3px] border-ink md:mx-auto md:block md:w-[min(100%-4rem,1180px)]" />
+      <main className="mx-auto w-full flex-1 px-4 pt-3 pb-28 md:max-w-[1244px] md:px-8 md:pt-8 md:pb-16">{children}</main>
       <BottomNav />
     </>
   );

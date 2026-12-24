@@ -63,7 +63,7 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
                       {c.year ? ` (${c.year})` : ""} · {[KIND_LABELS[c.kind], c.by].filter(Boolean).join(" · ")}
                     </span>
                   </span>
-                  <span className="text-[13px] font-semibold text-accent">This one</span>
+                  <span className="text-sm font-semibold text-accent">This one</span>
                 </Submit>
               </form>
             </li>
@@ -75,7 +75,7 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
       <form action={removeCopy} className="border-t border-line pt-4">
         <input type="hidden" name="copyId" value={copy.id} />
         <input type="hidden" name="then" value="shelf" />
-        <Submit className="min-h-11 text-[13px] text-muted underline">Remove it from the shelf</Submit>
+        <Submit className="min-h-11 text-sm text-muted underline">Remove it from the shelf</Submit>
       </form>
     </div>
   );

@@ -1,29 +1,32 @@
 @import "tailwindcss";
 
 /* Design tokens. Every screen draws from these; change one here and it
-   changes everywhere. Dark only for now. */
+   changes everywhere. Dark only for now. A page about one title replaces most
+   of them with colours from its poster: see lib/palette.ts and components/tint.tsx. */
 @theme {
-  --color-ground: #101216;
-  --color-surface: #191c22;
-  --color-raised: #2a2f39;
-  --color-line: #262a32;
-  --color-line-strong: #3a404b;
-  --color-ink: #eceef1;
-  --color-ink-soft: #c9ced6;
-  --color-muted: #a3a9b3;
-  --color-accent: #f2b544;
-  --color-on-accent: #1a1300;
-  --color-good: #7fd1a6;
-  --color-info: #9db8ff;
-  --color-owned-bg: #223047;
-  --color-owned-fg: #cfe1ff;
+  --color-ground: #151316;
+  --color-surface: #221e24;
+  --color-raised: #37313a;
+  --color-line: #38323b;
+  --color-line-strong: #6a606e;
+  --color-ink: #f7f2ea;
+  --color-ink-soft: #ddd4d0;
+  --color-muted: #b9aeb2;
+  --color-accent: #ffc27a;
+  --color-on-accent: #17110d;
+  --color-good: #8ddcb1;
 
-  --font-sans: var(--font-inter), system-ui, sans-serif;
-  --font-display: var(--font-space-grotesk), var(--font-inter), system-ui, sans-serif;
+  /* The shelf's walnut: its lit front edge, its face and the side in shadow. */
+  --color-wood-light: #a3734f;
+  --color-wood: #6b4630;
+  --color-wood-dark: #5b3a27;
+
+  --font-sans: var(--font-franklin), "Helvetica Neue", Arial, sans-serif;
 }
 
 html {
   color-scheme: dark;
+  scrollbar-color: var(--color-line-strong) transparent;
 }
 
 body {
@@ -66,4 +69,44 @@ input,
 select,
 textarea {
   font-size: 16px;
+}
+
+/* The shelf (components/bookcase.tsx). A row of any height is drawn with one
+   plank under each line of spines, so a wrapped row becomes several shelves. */
+.shelf {
+  --row: calc(var(--u) * 178px);
+  --plank: 32px;
+  background:
+    repeating-linear-gradient(
+      transparent 0 var(--row),
+      var(--color-wood-light) var(--row) calc(var(--row) + 7px),
+      var(--color-wood) calc(var(--row) + 7px),
+      var(--color-wood-dark) calc(var(--row) + var(--plank))
+    ),
+    repeating-linear-gradient(transparent 0 calc(var(--row) - 12px), rgb(0 0 0 / 0.45) var(--row) calc(var(--row) + var(--plank))),
+    radial-gradient(ellipse 80% 100% at 50% 0, #4a3b35, #2a2226 48%, #19161a);
+}
+
+.spine {
+  box-shadow:
+    inset -3px 0 2px rgb(0 0 0 / 0.35),
+    inset 2px 0 0 rgb(255 255 255 / 0.16);
+}
+
+@media (hover: hover) {
+  button.spine:hover {
+    transform: translateY(-8px);
+  }
+}
+
+button.spine:focus-visible {
+  outline-offset: -3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+  }
 }

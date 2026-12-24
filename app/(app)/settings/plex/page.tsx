@@ -47,11 +47,11 @@ export default async function PlexSettings() {
               {running ? "Syncing now…" : lastGood ? `${count(lastGood.onPlex, "title")} on Plex` : "Not synced yet"}
             </p>
             {lastGood && !running && (
-              <p className="text-[13px] text-muted">
+              <p className="text-sm text-muted">
                 Synced {agoLabel(lastGood.finishedAt!)} · {changes.length ? changes.join(", ") : "nothing new"}
               </p>
             )}
-            {running && <p className="text-[13px] text-muted">A large library takes a minute or two. You can leave this page.</p>}
+            {running && <p className="text-sm text-muted">A large library takes a minute or two. You can leave this page.</p>}
           </div>
           {!configured && <p className="text-ink-soft">To connect the server, set PLEX_SERVER_BASE_URL and PLEX_TOKEN in .env and restart the app.</p>}
           {configured && error && !running && (
@@ -66,12 +66,12 @@ export default async function PlexSettings() {
               </Submit>
             </form>
           )}
-          <p className="text-[13px] text-muted">The daily refresh also syncs it.</p>
+          <p className="text-sm text-muted">The daily refresh also syncs it.</p>
         </div>
         {lastGood && lastGood.unmatched.length > 0 && (
           <details className={`${CARD} px-4`}>
             <summary className="min-h-12 cursor-pointer py-3 font-medium">{count(lastGood.unmatched.length, "item")} could not be matched</summary>
-            <p className="pb-2 text-[13px] text-muted">These don&apos;t show in the app. Choosing “Fix match” on them in Plex usually sorts it out.</p>
+            <p className="pb-2 text-sm text-muted">These don&apos;t show in the app. Choosing “Fix match” on them in Plex usually sorts it out.</p>
             <ul className="divide-y divide-line pb-2">
               {lastGood.unmatched.slice(0, 200).map((item, i) => (
                 <li key={i} className="py-2 text-ink-soft">
@@ -91,14 +91,14 @@ export default async function PlexSettings() {
           <Empty>No open requests.</Empty>
         ) : (
           <>
-            <ul className={`${CARD} divide-y divide-line px-4`}>
+            <ul className="divide-y divide-line border-b border-line">
               {requests.map((r) => (
                 <li key={r.id} className="flex items-center gap-3 py-3">
                   <Link href={`/title/${r.titleId}`} prefetch={false} className="flex min-w-0 flex-1 items-center gap-3">
                     <Poster name={r.name} url={r.posterUrl} sizes="44px" className="w-11" />
                     <div className="min-w-0">
                       <div className="font-semibold">{r.name}</div>
-                      <div className="text-[13px] text-muted">
+                      <div className="text-sm text-muted">
                         {[KIND_LABELS[r.kind], r.year].filter(Boolean).join(" · ")}
                         <br />
                         {firstName(r.requestedBy)}, {agoLabel(r.createdAt)}
@@ -107,21 +107,21 @@ export default async function PlexSettings() {
                   </Link>
                   <form action={declineRequest}>
                     <input type="hidden" name="requestId" value={r.id} />
-                    <Submit aria-label={`Decline the request for ${r.name}`} className="min-h-11 px-2 text-[13px] text-muted underline">
+                    <Submit aria-label={`Decline the request for ${r.name}`} className="min-h-11 px-2 text-sm text-muted underline">
                       Decline
                     </Submit>
                   </form>
                 </li>
               ))}
             </ul>
-            <p className="text-[13px] text-muted">A request closes by itself at the first sync after the title is added.</p>
+            <p className="text-sm text-muted">A request closes by itself at the first sync after the title is added.</p>
           </>
         )}
       </section>
 
       <section className="flex flex-col gap-3">
         <SectionTitle>Who watches from it</SectionTitle>
-        <ul className={`${CARD} divide-y divide-line px-4`}>
+        <ul className="divide-y divide-line border-b border-line">
           {households.map((h) => (
             <li key={h.id} className="flex items-center gap-3 py-2">
               <span className="min-w-0 flex-1">{h.name}</span>

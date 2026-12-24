@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Poster } from "@/components/poster";
-import { BUTTON_QUIET, CARD, Chip, ChipRow, Empty, FIELD, PageTitle } from "@/components/ui";
+import { BUTTON_QUIET, Chip, ChipRow, Empty, FIELD, PageTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { KIND_LABELS, SCOPES, STATUS_LABELS, metaLine, type Kind, type Scope } from "@/lib/labels";
 import { LIBRARY_PAGE, libraryCounts, libraryRows, whereLine, type LibrarySort } from "@/lib/queries";
@@ -92,27 +92,26 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
           </Link>
         </Empty>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="divide-y divide-line border-t-[3px] border-ink lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0">
           {rows.slice(0, shown).map((r) => {
             const where = whereLine(r.where);
             const progress = r.kind === "tv" && r.season ? ` · S${r.season}${r.episode ? ` E${r.episode}` : ""}` : "";
             return (
-              <li key={r.id}>
-                <Link href={`/title/${r.id}`} className={`${CARD} flex min-h-[68px] items-center gap-3 px-3 py-2 md:gap-5 md:px-4 md:py-3`}>
-                  <Poster name={r.name} url={r.posterUrl} sizes="40px" className="w-10" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate font-semibold">
+              <li key={r.id} className="min-w-0 lg:border-b lg:border-line">
+                <Link href={`/title/${r.id}`} className="flex min-h-[84px] items-center gap-4 py-2.5">
+                                    <div className="min-w-0 flex-1">
+                    <div className="truncate text-xl leading-tight font-extrabold tracking-tight">
                       {r.name}
                       {r.isFavorite && <span className="text-accent"> ★<span className="sr-only"> favourite</span></span>}
                     </div>
-                    <div className="truncate text-[13px] text-muted">
+                    <div className="truncate text-[15px] text-muted">
                       {metaLine(r)}
                       {progress}
                     </div>
-                    {where && <div className="truncate text-[13px] text-ink-soft md:hidden">{where}</div>}
+                    {where && <div className="truncate text-[15px] text-ink-soft">{where}</div>}
                   </div>
-                  {r.rating && <div className="shrink-0 text-[13px] text-ink-soft">{r.rating} / 10</div>}
-                  <div className="hidden w-64 shrink-0 truncate text-[13px] text-muted md:block">{where}</div>
+                  {r.rating && <div className="shrink-0 text-[15px] font-bold text-ink-soft">{r.rating} / 10</div>}
+                  <Poster name={r.name} url={r.posterUrl} sizes="44px" className="w-11" />
                 </Link>
               </li>
             );
@@ -127,7 +126,7 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
       )}
 
       {scope === "none" && (
-        <p className="text-[13px] text-muted">
+        <p className="text-sm text-muted">
           “In library” holds things you own but have no plans for yet, such as imported Steam games.
           {kind ? "" : ` ${KIND_LABELS.video_game}s usually fill it.`}
         </p>

@@ -33,7 +33,7 @@ export function ServiceLogo({ name, logoUrl, size = 32 }: { name: string; logoUr
   return (
     <span
       aria-hidden="true"
-      className="inline-flex shrink-0 items-center justify-center rounded-md font-display font-bold text-white"
+      className="inline-flex shrink-0 items-center justify-center rounded-md font-bold text-white"
       style={{ width: size, height: size, background: bg, fontSize: Math.round(size * (mark.length > 3 ? 0.28 : 0.36)) }}
     >
       {mark}

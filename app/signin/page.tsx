@@ -20,14 +20,14 @@ export default async function SignIn({ searchParams }: PageProps<"/signin">) {
 
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6 px-6 py-16 text-center">
-      <h1 className="font-display text-4xl font-bold">Media Library</h1>
+      <h1 className="text-4xl font-bold">Media Library</h1>
       <p className="max-w-sm text-muted">Everything you watch and play, where it&apos;s available, and what to pick next.</p>
       {message && (
-        <p role="alert" className="max-w-sm rounded-lg border border-line-strong bg-surface px-4 py-3 text-sm">
+        <p role="alert" className="max-w-sm rounded-md border border-line-strong bg-surface px-4 py-3 text-sm">
           {message}
         </p>
       )}
-      <a href="/api/auth/google" className="inline-flex min-h-12 items-center rounded-lg bg-accent px-6 font-semibold text-on-accent">
+      <a href="/api/auth/google" className="inline-flex min-h-12 items-center rounded-md bg-accent px-6 font-semibold text-on-accent">
         Sign in with Google
       </a>
     </main>

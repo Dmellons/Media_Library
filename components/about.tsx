@@ -23,10 +23,10 @@ export function CastRow({ cast, title = "Cast" }: { cast: Person[]; title?: stri
           <li key={i} className="w-24 shrink-0">
             <a href={actorSearchUrl(person.name)} target="_blank" rel="noreferrer" title={`Look up ${person.name} on Google`} className="block">
               <Portrait person={person} />
-              <span className="mt-2 block text-[13px] leading-tight font-semibold underline decoration-line-strong underline-offset-2">{person.name}</span>
+              <span className="mt-2 block text-sm leading-tight font-semibold underline decoration-line-strong underline-offset-2">{person.name}</span>
             </a>
-            {person.role && <div className="mt-0.5 line-clamp-2 text-[13px] leading-tight text-muted">{person.role}</div>}
-            {person.episodes && <div className="mt-0.5 text-xs text-muted">{plural(person.episodes, "episode")}</div>}
+            {person.role && <div className="mt-0.5 line-clamp-2 text-sm leading-tight text-muted">{person.role}</div>}
+            {person.episodes && <div className="mt-0.5 text-[13px] text-muted">{plural(person.episodes, "episode")}</div>}
           </li>
         ))}
       </ul>
@@ -41,7 +41,7 @@ function Portrait({ person }: { person: Person }) {
     .slice(0, 2)
     .join("");
   return (
-    <div aria-hidden="true" className="relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-[10px] bg-raised font-display text-xl font-bold text-muted">
+    <div aria-hidden="true" className="relative flex aspect-[4/5] items-center justify-center overflow-hidden rounded-md bg-raised text-xl font-bold text-muted">
       {person.photoUrl ? (
         // eslint-disable-next-line @next/next/no-img-element -- straight from TMDB, see lib/artwork.ts
         <img src={person.photoUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
@@ -67,11 +67,11 @@ export function SeasonList({ titleId, seasons, position }: { titleId: string; se
                 <Poster name={s.name} url={s.posterUrl} sizes="48px" className="w-12" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{s.name}</span>
-                  <span className="block text-[13px] text-muted">
+                  <span className="block text-sm text-muted">
                     {[s.airDate?.slice(0, 4), s.episodeCount > 0 && plural(s.episodeCount, "episode"), s.airDate && !hasAired(s.airDate) && `starts ${dateLabel(s.airDate)}`].filter(Boolean).join(" · ")}
                   </span>
                 </span>
-                {watched && <span className="text-[13px] font-semibold text-good">Watched</span>}
+                {watched && <span className="text-sm font-semibold text-good">Watched</span>}
                 <span aria-hidden="true" className="text-xl text-muted">
                   ›
                 </span>
@@ -92,11 +92,11 @@ export function RottenTomatoes({ score, name }: { score: number; name: string })
       href={`https://www.rottentomatoes.com/search?${new URLSearchParams({ search: name })}`}
       target="_blank"
       rel="noreferrer"
-      className="inline-flex min-h-11 items-center gap-2 self-start rounded-lg border border-line-strong px-3"
+      className="inline-flex min-h-11 items-center gap-2 self-start rounded-md border border-line-strong px-3"
     >
       <span aria-hidden="true" className={`size-3 rounded-full ${fresh ? "bg-[#fa320a]" : "bg-[#7c9a3b]"}`} />
-      <span className="font-display text-lg font-bold">{score}%</span>
-      <span className="text-[13px] leading-tight text-muted">
+      <span className="text-lg font-bold">{score}%</span>
+      <span className="text-sm leading-tight text-muted">
         Rotten Tomatoes<span className="sr-only">, {fresh ? "fresh" : "rotten"}</span>
       </span>
     </a>
@@ -125,7 +125,7 @@ export function Screenshots({ urls, name }: { urls: string[]; name: string }) {
       <ul className={SWIPE_ROW}>
         {urls.map((url, i) => (
           <li key={url} className="w-[78%] max-w-[420px] shrink-0">
-            <a href={url.replace("/t_screenshot_med/", "/t_1080p/").replace("/t/p/w780/", "/t/p/w1280/")} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-[10px] bg-raised">
+            <a href={url.replace("/t_screenshot_med/", "/t_1080p/").replace("/t/p/w780/", "/t/p/w1280/")} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-md bg-raised">
               {/* eslint-disable-next-line @next/next/no-img-element -- straight from TMDB or IGDB, see lib/artwork.ts */}
               <img src={url} alt={`${name}, screenshot ${i + 1}`} loading="lazy" decoding="async" referrerPolicy="no-referrer" className="aspect-video w-full object-cover" />
             </a>
@@ -221,7 +221,7 @@ export function AboutFacts({ title, region }: { title: FactsTitle; region: strin
   return (
     <section className="flex flex-col gap-3">
       <SectionTitle>Details</SectionTitle>
-      <dl className={`${CARD} divide-y divide-line px-4`}>
+      <dl className="divide-y divide-line border-b border-line">
         {rows.map(([label, value]) => (
           <div key={label} className="grid grid-cols-[7.5rem_1fr] gap-3 py-3 md:grid-cols-[11rem_1fr]">
             <dt className="text-muted">{label}</dt>
@@ -235,7 +235,7 @@ export function AboutFacts({ title, region }: { title: FactsTitle; region: strin
               <ul className="flex flex-col gap-1">
                 {releases.map((r) => (
                   <li key={r.platform}>
-                    {r.platform} <span className="text-[13px] whitespace-nowrap text-muted">{dateLabel(r.date)}</span>
+                    {r.platform} <span className="text-sm whitespace-nowrap text-muted">{dateLabel(r.date)}</span>
                   </li>
                 ))}
               </ul>

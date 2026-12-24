@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { watchedNext } from "@/app/actions";
+import { AskBox } from "@/components/ask-box";
 import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
 import { Themed } from "@/components/tint";
 import { TonightPicks } from "@/components/tonight";
-import { BUTTON_QUIET, Chip, Empty, PageTitle, SectionTitle } from "@/components/ui";
+import { BUTTON_QUIET, Chip, ChipRow, Empty, PageTitle, SectionTitle } from "@/components/ui";
+import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { readDetailsLater } from "@/lib/catalog";
 import { KIND_LABELS, dateLabel } from "@/lib/labels";
+import { isMood, MOOD_KEYS, MOODS } from "@/lib/moods";
 import { NIGHT, colorsOf } from "@/lib/palette";
 import { readColorsLater, withColors } from "@/lib/poster-colors";
 import { getHousehold, newOnPlex, serviceChanges, subscriptionServices, tonightPicks, upNext } from "@/lib/queries";
@@ -23,10 +26,20 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
   const user = await requireUser();
   const household = await getHousehold(user.householdId);
   const shared = household.members.length > 1;
-  const together = shared && (await searchParams).who === "us";
+  const params = await searchParams;
+  const together = shared && params.who === "us";
+  const mood = isMood(params.mood) || params.mood === "easy" ? params.mood : null;
 
-  const [{ picks, queued }, next, changes, arrivals] = await Promise.all([tonightPicks(user, together), upNext(user), serviceChanges(user), household.hasPlex ? newOnPlex(user) : []]);
+  const [{ picks: ready, queued }, next, changes, arrivals] = await Promise.all([tonightPicks(user, together), upNext(user), serviceChanges(user), household.hasPlex ? newOnPlex(user) : []]);
   readDetailsLater(arrivals);
+
+  const feels = (t: (typeof ready)[number], m: string) => (m === "easy" ? t.easy : t.moods.some((x) => x === m));
+  const moods = [...MOOD_KEYS.map((key) => ({ key: key as string, name: MOODS[key] as string })), { key: "easy", name: "Half watching" }].filter((m) => ready.some((t) => feels(t, m.key)));
+  const picks = mood && moods.some((m) => m.key === mood) ? ready.filter((t) => feels(t, mood)) : ready;
+  const href = (who: boolean, m: string | null) => {
+    const query = new URLSearchParams({ ...(who && { who: "us" }), ...(m && { mood: m }) }).toString();
+    return query ? `/?${query}` : "/";
+  };
 
   // The evening opens on something to watch, when there is anything.
   const first = picks.find((t) => t.kind === "movie" || t.kind === "tv") ?? picks[0];
@@ -51,6 +64,11 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
 
   const rest = (
     <div className="grid grid-cols-1 items-start gap-9 md:grid-cols-2 md:gap-7">
+      {aiConfigured() && (
+        <section className="min-w-0 md:col-span-2 md:max-w-xl">
+          <AskBox />
+        </section>
+      )}
       {household.hasPlex && (
         <section className="min-w-0 md:col-span-2">
           <SectionTitle>New to Plex</SectionTitle>
@@ -144,19 +162,32 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
         <PageTitle>Tonight</PageTitle>
         {shared && (
           <div role="group" aria-label="Who is watching" className="flex gap-5">
-            <Chip href="/" active={!together}>
+            <Chip href={href(false, mood)} active={!together}>
               Just me
             </Chip>
-            <Chip href="/?who=us" active={together}>
+            <Chip href={href(true, mood)} active={together}>
               {household.members.length === 2 ? "Both of us" : "All of us"}
             </Chip>
           </div>
         )}
       </div>
 
+      {moods.length > 1 && (
+        <ChipRow label="Mood">
+          <Chip href={href(together, null)} active={picks === ready}>
+            Any mood
+          </Chip>
+          {moods.map((m) => (
+            <Chip key={m.key} href={href(together, m.key)} active={picks !== ready && mood === m.key}>
+              {m.name}
+            </Chip>
+          ))}
+        </ChipRow>
+      )}
+
       {groups.length > 0 ? (
         // The key starts again from the first pick when the list is for somebody else.
-        <TonightPicks key={String(together)} groups={groups} first={first.id}>
+        <TonightPicks key={`${together}:${mood}`} groups={groups} first={first.id}>
           <div className="mt-5 md:mt-0">{rest}</div>
         </TonightPicks>
       ) : (

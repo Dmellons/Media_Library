@@ -5,6 +5,7 @@
 // best-liked titles become seeds; TMDB and IGDB say what is similar to each
 // one; a title near several seeds, in genres the person likes, ranks first.
 import type { Kind, Source, Status } from "./labels";
+import { readJson } from "./read-json";
 
 export type TasteTitle = {
     kind: Kind;
@@ -171,9 +172,30 @@ export function reasonFor(seeds: Seed[]): string {
 /** The longest request a person can type. */
 export const ASK_LENGTH = 300;
 
-export type AiPick = { name: string; kind: Similar["kind"]; year: number | null; reason: string | null };
+export type AiPick = { name: string; kind: Kind; year: number | null; reason: string | null };
 
-const AI_KINDS: Record<string, AiPick["kind"]> = { movie: "movie", film: "movie", tv: "tv", show: "tv", series: "tv", game: "video_game", video_game: "video_game" };
+const AI_KINDS: Record<string, AiPick["kind"]> = { movie: "movie", film: "movie", tv: "tv", show: "tv", series: "tv", game: "video_game", video_game: "video_game", board_game: "board_game", book: "book", comic: "comic" };
+
+export const SUGGEST_FORMAT = {
+    name: "suggestions",
+    schema: {
+        type: "object",
+        properties: {
+            suggestions: {
+                type: "array",
+                maxItems: 12,
+                items: {
+                    type: "object",
+                    properties: { title: { type: "string" }, type: { type: "string", enum: ["movie", "tv", "game", "board_game", "book", "comic"] }, year: { type: ["integer", "null"] }, reason: { type: "string" } },
+                    required: ["title", "type", "year", "reason"],
+                    additionalProperties: false,
+                },
+            },
+        },
+        required: ["suggestions"],
+        additionalProperties: false,
+    },
+};
 
 /**
  * The picks in a model's answer. Models wrap JSON in thinking, prose and code
@@ -181,14 +203,7 @@ const AI_KINDS: Record<string, AiPick["kind"]> = { movie: "movie", film: "movie"
  * Null when there is no readable answer at all.
  */
 export function parseAiAnswer(answer: string): AiPick[] | null {
-    const text = answer.replace(/<think>[\s\S]*?<\/think>/gi, "");
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1));
-    } catch {
-        return null;
-    }
-    const list = (parsed as { suggestions?: unknown } | null)?.suggestions;
+    const list = readJson(answer)?.suggestions;
     if (!Array.isArray(list)) return null;
     return list.flatMap((raw): AiPick[] => {
         const item = (raw ?? {}) as Record<string, unknown>;

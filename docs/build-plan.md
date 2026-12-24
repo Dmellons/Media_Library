@@ -3,7 +3,7 @@
 Written 21 December 2026. `docs/plan.md` explains the data model; this says what
 is built, what is next, and what each remaining piece is waiting on.
 
-## Round 1: built (branch `claude/project-thread-ogtilq`, not yet deployed)
+## Round 1: built (live since 21 December 2026)
 
 | Screen | What it does |
 |--------|--------------|
@@ -111,8 +111,6 @@ Decisions made while building, easy to change:
 
 ## Waiting on David
 
-- `METRON_API_TOKEN` in `.env` for single comics (a free account at metron.cloud, then a token on its account page). Books and graphic novels work without it.
+The review of 24 December 2026 set out six stages of further work; David asked for all of them.
 
-- `AI_SERVER_URL` in `.env` for "Ask for something" (Watchlist fell back to a built-in address; this app has none, and hides the box without it).
-- `OMDB_API_KEY` in `.env` for Rotten Tomatoes scores (free, 1,000 reads a day: omdbapi.com/apikey.aspx).
 - Which Paramount service the household has: untick "Provider 531" in Settings and pick the right one from the list.

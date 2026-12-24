@@ -1,14 +1,33 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import Link from "next/link";
 import { loadServiceList, saveHousehold, setService } from "@/app/actions";
 import { ServiceLogo } from "@/components/service-logo";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, PageTitle, SectionTitle } from "@/components/ui";
+import { aiConfigured, aiStatus } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { ensureGameSubscriptions } from "@/lib/catalog";
+import { agoLabel } from "@/lib/labels";
 import { getHousehold, PLEX_SERVICE, serviceChoices } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Settings" };
+
+async function AiServer() {
+  const { model, last } = await aiStatus();
+  return (
+    <p className="text-muted">
+      {model ? (
+        <>
+          Answering, with <span className="break-all text-ink">{model}</span>.
+        </>
+      ) : (
+        "Not answering just now. Asking, cover photos and mood labels wait until it is back."
+      )}
+      {last && ` Last asked ${agoLabel(last.at)}: ${last.ok ? `it took ${(last.ms / 1000).toFixed(1)} seconds` : "it failed"}.`}
+    </p>
+  );
+}
 
 export default async function Settings({ searchParams }: PageProps<"/settings">) {
   const user = await requireUser();
@@ -125,6 +144,15 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           <Link href="/settings/plex" className={`${BUTTON_QUIET} self-start`}>
             Manage Plex
           </Link>
+        </section>
+      )}
+
+      {user.role === "admin" && aiConfigured() && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>AI server</SectionTitle>
+          <Suspense fallback={<p className="text-muted">Checking…</p>}>
+            <AiServer />
+          </Suspense>
         </section>
       )}
 

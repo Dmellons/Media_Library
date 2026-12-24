@@ -8,7 +8,7 @@ import { Tint } from "@/components/tint";
 import { BUTTON_QUIET, Chip, ChipRow, Empty } from "@/components/ui";
 import type { Episode } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
+import { refreshForPage, seasonWithEpisodes } from "@/lib/catalog";
 import { actorSearchUrl, dateLabel, hasAired, runtimeLabel } from "@/lib/labels";
 import { colorsOf } from "@/lib/palette";
 import { withColors } from "@/lib/poster-colors";
@@ -31,7 +31,7 @@ export default async function SeasonPage({ params }: Props) {
   const number = seasonNumber(raw);
   let title = await getTitle(id);
   if (!title || title.kind !== "tv" || number === null) notFound();
-  if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
+  if (await refreshForPage(title)) title = (await getTitle(title.id))!;
   title = await withColors(title);
 
   const [season, seasons, position] = await Promise.all([seasonWithEpisodes(title, number), titleSeasons(title.id), showPosition(user, title.id)]);

@@ -35,7 +35,11 @@ export const STALE_HOURS = 24;
 const BOARD_GAME_STALE_HOURS = 7 * 24;
 /** Nor does a book, and its sources allow few requests too. */
 const READING_STALE_HOURS = 30 * 24;
-const staleHours = (kind: Kind) => (kind === "board_game" ? BOARD_GAME_STALE_HOURS : isReading(kind) ? READING_STALE_HOURS : STALE_HOURS);
+/** Nor does a video game once it is out, and there are hundreds of them. Game Pass is checked every day whatever this says. */
+const GAME_STALE_HOURS = 7 * 24;
+/** Two reads a game at four a second: about a minute and a half. */
+const GAMES_A_RUN = 150;
+const staleHours = (kind: Kind) => (kind === "board_game" ? BOARD_GAME_STALE_HOURS : isReading(kind) ? READING_STALE_HOURS : kind === "video_game" ? GAME_STALE_HOURS : STALE_HOURS);
 
 export function parseTitleKey(kind: unknown, source: unknown, sourceId: unknown): TitleKey | null {
     if (typeof sourceId !== "string") return null;
@@ -321,6 +325,8 @@ export async function refreshTitle(titleId: string): Promise<void> {
                 })
                 .where(eq(schema.titles.id, titleId));
         }
+        // A game IGDB no longer has waits its week too, so it does not hold up the daily job.
+        else await db.update(schema.titles).set({ refreshedAt: new Date() }).where(eq(schema.titles.id, titleId));
         await syncGamePassFor(titleId, g?.name ?? title.name, regions, firstRead);
     } else if (title.source === "bgg") {
         const game = await boardGame(title.sourceId);
@@ -354,6 +360,28 @@ export async function refreshIfStale(title: { id: string; kind: Kind; source: So
         console.error(`Could not refresh title ${title.id}:`, error);
         return false;
     }
+}
+
+/** Titles being read again behind a page, so that opening one twice reads it once. */
+const refreshing = new Set<string>();
+
+/**
+ * For a page about one title. Data that is only old is shown as it is and read
+ * again once the page has been sent; a title with nothing to show yet is read
+ * first. True when the row has changed.
+ */
+export async function refreshForPage(title: Parameters<typeof refreshIfStale>[0]): Promise<boolean> {
+    if (!title.refreshedAt || !title.about) return refreshIfStale(title);
+    after(async () => {
+        if (refreshing.has(title.id)) return;
+        refreshing.add(title.id);
+        try {
+            await refreshIfStale(title);
+        } finally {
+            refreshing.delete(title.id);
+        }
+    });
+    return false;
 }
 
 const RETRY_MS = 60 * 60 * 1000;
@@ -445,7 +473,11 @@ export async function ensureGames(games: GameDetails[]): Promise<Map<string, str
 // ---------------------------------------------------------------------------
 
 export type RefreshReport = {
+    /** When it started, and how long it took. */
+    at: string;
+    seconds: number;
     titlesRefreshed: number;
+    gamesRefreshed: number;
     titlesFailed: number;
     gamePass: { checked: number; added: number; removed: number } | "unavailable";
     providersListed: number | "unavailable";
@@ -490,7 +522,7 @@ async function refreshBoardGames(limit: number): Promise<number> {
  */
 export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
     const regions = await householdRegions();
-    const report: RefreshReport = { titlesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", boardGamesRefreshed: "unavailable", plex: await runPlexSync() };
+    const report: RefreshReport = { at: new Date().toISOString(), seconds: 0, titlesRefreshed: 0, gamesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", boardGamesRefreshed: "unavailable", plex: await runPlexSync() };
 
     try {
         let listed = 0;
@@ -533,6 +565,22 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
 
     await readCurrentSeasons();
 
+    const games = await db
+        .select({ id: schema.titles.id })
+        .from(schema.titles)
+        .where(and(eq(schema.titles.source, "igdb"), wanted, sql`(${schema.titles.refreshedAt} is null or ${schema.titles.refreshedAt} < now() - make_interval(hours => ${GAME_STALE_HOURS}))`))
+        .orderBy(sql`${schema.titles.refreshedAt} asc nulls first`)
+        .limit(Math.min(limit, GAMES_A_RUN));
+    for (const { id } of games) {
+        try {
+            await refreshTitle(id);
+            report.gamesRefreshed++;
+        } catch (error) {
+            report.titlesFailed++;
+            console.error(`Could not refresh game ${id}:`, error);
+        }
+    }
+
     // Game Pass: one catalogue read covers every game, so check them all.
     const catalogues = await Promise.all(regions.map((region) => gamePassCatalogue(region, { fresh: true })));
     if (catalogues.some(Boolean)) {
@@ -562,5 +610,9 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
         }
     }
 
+    // Sessions that have run out are no use to anyone.
+    await db.delete(schema.sessions).where(sql`${schema.sessions.expiresAt} < now()`);
+
+    report.seconds = Math.round((Date.now() - Date.parse(report.at)) / 1000);
     return report;
 }

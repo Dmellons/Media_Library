@@ -2,8 +2,9 @@
 // availability and the Game Pass catalogue. Called by a timer on the server
 // (see deploy/README.md), which proves itself with the CRON_SECRET from .env.
 import { timingSafeEqual } from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { runDailyRefresh } from "@/lib/catalog";
+import { labelMoods } from "@/lib/mood-labels";
 
 // One run at a time; a second call while one is going is turned away.
 let running = false;
@@ -20,7 +21,13 @@ export async function POST(req: NextRequest) {
     running = true;
     try {
         const limit = Number(req.nextUrl.searchParams.get("limit")) || undefined;
-        return NextResponse.json(await runDailyRefresh(limit));
+        const report = await runDailyRefresh(limit);
+        // The first night has a whole library to label, far longer than the caller waits.
+        after(async () => {
+            const labelled = await labelMoods();
+            if (labelled) console.log(`Labelled ${labelled} titles by mood.`);
+        });
+        return NextResponse.json(report);
     } finally {
         running = false;
     }

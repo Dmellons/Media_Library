@@ -9,6 +9,8 @@ import type { Similar } from "./taste";
 const BASE = process.env.IGDB_BASE_URL || "https://api.igdb.com/v4";
 const TOKEN_URL = process.env.IGDB_BASE_URL ? `${process.env.IGDB_BASE_URL}/oauth2/token` : "https://id.twitch.tv/oauth2/token";
 
+const TIMEOUT_MS = 8000;
+
 let token: { value: string; expiresAt: number } | null = null;
 
 async function accessToken(): Promise<string> {
@@ -21,6 +23,7 @@ async function accessToken(): Promise<string> {
         headers: { "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: "client_credentials" }),
         cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`IGDB sign-in failed: ${res.status}`);
     const data = (await res.json()) as { access_token: string; expires_in: number };
@@ -50,6 +53,7 @@ async function igdb<T>(endpoint: string, query: string, retry = true): Promise<T
         },
         body: query,
         cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (res.status === 429 && retry) {
         nextSlot = Math.max(nextSlot, Date.now() + 1000);

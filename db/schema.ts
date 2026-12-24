@@ -25,6 +25,7 @@ import {
     uniqueIndex,
     uuid,
 } from "drizzle-orm/pg-core";
+import type { MoodLabels } from "../lib/moods";
 import type { PosterColors } from "../lib/palette";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -335,6 +336,8 @@ export const titles = pgTable(
         backdropUrl: text("backdrop_url"),
         /** The colours of the poster, read by lib/poster-colors.ts. Empty until then. */
         posterColors: jsonb("poster_colors").$type<PosterColors>(),
+        /** How it feels, from the AI server (lib/mood-labels.ts). Empty until then. */
+        moods: jsonb("moods").$type<MoodLabels>(),
         /** Genre names, so the three sources can share one field. */
         genres: text("genres").array().notNull().default(sql`'{}'::text[]`),
         /** Film length, episode length, or typical play time. */
@@ -394,6 +397,8 @@ export const entries = pgTable(
         review: text("review"),
         notes: text("notes"),
         tags: text("tags").array().notNull().default(sql`'{}'::text[]`),
+        /** The person's own word on how it feels, in place of the AI server's. */
+        moods: text("moods").array(),
         isFavorite: boolean("is_favorite").notNull().default(false),
         /** Progress through a show. */
         season: integer("season"),

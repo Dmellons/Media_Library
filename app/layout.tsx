@@ -6,6 +6,7 @@ const franklin = Libre_Franklin({ variable: "--font-franklin", subsets: ["latin"
 
 export const metadata: Metadata = {
   title: { template: "%s · Media Library", default: "Media Library" },
+  appleWebApp: { title: "Library", statusBarStyle: "black" },
   description: "Track what you watch and play, see where it's available, and find what to pick next.",
 };
 

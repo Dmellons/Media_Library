@@ -1,0 +1,73 @@
+// scripts/check-ask.ts — puts known questions to the AI server and says which it
+// read right. Run it after loading another model or changing a prompt. It needs
+// only AI_SERVER_URL, and changes nothing.
+//
+//   npm run ask:check
+import { askModel } from "../lib/ai";
+import { filterFormat, filterPrompt, PICK_FORMAT, PICK_PROMPT, pickLine, readFilter, readPicks, type AskFilter, type AskRow } from "../lib/ask";
+import { MOOD_FORMAT, MOOD_PROMPT, moodQuestion, parseMoods, type Mood } from "../lib/moods";
+import { readJson } from "../lib/read-json";
+
+const GENRES = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery", "Party Game", "Role-playing (RPG)", "Romance", "Science Fiction", "Strategy", "Thriller"];
+
+type Rule = (f: AskFilter) => boolean;
+const feels = (mood: Mood, genre: string): Rule => (f) => f.moods.includes(mood) || f.genres.includes(genre);
+const QUESTIONS: [string, Record<string, Rule>][] = [
+    ["Something short and funny for tonight", { funny: feels("funny", "Comedy"), short: (f) => f.maxMinutes !== null && f.maxMinutes <= 120, "ready to start": (f) => f.have === "now", unseen: (f) => f.seen === "no" }],
+    ["What films do we own that we haven't watched?", { films: (f) => f.kinds.join() === "movie", owned: (f) => f.have === "own", unseen: (f) => f.seen === "no" }],
+    ["A board game for four people in under an hour", { "board games": (f) => f.kinds.join() === "board_game", four: (f) => f.players === 4, "an hour": (f) => f.maxMinutes !== null && f.maxMinutes <= 60 }],
+    ["Something scary from the 80s for both of us", { scary: feels("scary", "Horror"), "from 1980": (f) => f.fromYear === 1980, "to 1989": (f) => f.toYear === 1989, both: (f) => f.together }],
+    ["What sci-fi shows have I finished?", { shows: (f) => f.kinds.join() === "tv", "sci-fi": (f) => f.genres.includes("Science Fiction"), finished: (f) => f.seen === "yes" }],
+    ["A show I can half watch while cooking", { shows: (f) => f.kinds.join() === "tv", easy: (f) => f.attention === "easy" }],
+    ["The longest movie on the shelf", { films: (f) => f.kinds.join() === "movie", longest: (f) => f.sort === "longest", owned: (f) => f.have === "own" }],
+    ["Books by Le Guin", { books: (f) => f.kinds.includes("book"), author: (f) => /le guin/i.test(f.name) }],
+    ["My favourite games", { games: (f) => f.kinds.includes("video_game"), loved: (f) => f.loved, "not only unseen": (f) => f.seen !== "no" }],
+    ["Anything", { "no conditions": (f) => f.kinds.length + f.genres.length + f.moods.length === 0 && f.maxMinutes === null }],
+];
+
+const MOODS: [Parameters<typeof moodQuestion>[0], Mood][] = [
+    [{ kind: "movie", name: "Airplane!", year: 1980, genres: ["Comedy"], overview: "A nervous former pilot must land a plane after the crew fall ill." }, "funny"],
+    [{ kind: "movie", name: "Alien", year: 1979, genres: ["Horror", "Science Fiction"], overview: "The crew of a spaceship answer a distress call and bring something back." }, "scary"],
+    [{ kind: "movie", name: "Paddington", year: 2014, genres: ["Family", "Comedy"], overview: "A young bear from Peru finds a home with a London family." }, "cozy"],
+];
+
+async function timed(what: string, work: () => Promise<string>) {
+    const started = Date.now();
+    const result = await work().catch((error) => `failed: ${error instanceof Error ? error.message : error}`);
+    console.log(`${((Date.now() - started) / 1000).toFixed(1)} s  ${what}: ${result}`);
+}
+
+async function main() {
+    if (!process.env.AI_SERVER_URL) throw new Error("AI_SERVER_URL is not set in .env.");
+    const prompt = filterPrompt(GENRES, new Date().getFullYear());
+    let wrong = 0;
+    for (const [question, rules] of QUESTIONS) {
+        await timed(question, async () => {
+            const f = readFilter(readJson(await askModel(prompt, question, { format: filterFormat(GENRES), maxTokens: 400, temperature: 0 })), GENRES);
+            const missed = f ? Object.entries(rules).filter(([, rule]) => !rule(f)).map(([name]) => name) : ["everything"];
+            if (missed.length > 0) wrong++;
+            return missed.length > 0 ? `MISSED ${missed.join(", ")} in ${JSON.stringify(f)}` : "right";
+        });
+    }
+    for (const [title, mood] of MOODS) {
+        await timed(`Mood of ${title.name}`, async () => {
+            const labels = parseMoods(readJson(await askModel(MOOD_PROMPT, moodQuestion(title), { format: MOOD_FORMAT, maxTokens: 120, temperature: 0 })));
+            const right = labels?.moods.includes(mood);
+            if (!right) wrong++;
+            return `${right ? "right" : `MISSED ${mood}`}, ${labels?.moods.join(", ")} (${labels?.attention})`;
+        });
+    }
+    const rows = MOODS.map(([t]): AskRow & { overview: string | null } => ({ ...t, id: t.name, kind: "movie", runtimeMinutes: 95, details: {}, moods: [], attention: null, status: null, rating: null, isFavorite: false, others: [], owned: true, ready: true }));
+    await timed("Choosing something silly", async () => {
+        const picks = readPicks(readJson(await askModel(PICK_PROMPT, `They asked: something silly\n\n${rows.map(pickLine).join("\n")}`, { format: PICK_FORMAT, maxTokens: 700, temperature: 0.3 })), rows.length);
+        if (rows[picks[0]?.at]?.name !== "Airplane!") wrong++;
+        return picks.map((p) => `${rows[p.at].name} (${p.reason})`).join("; ") || "nothing";
+    });
+    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${QUESTIONS.length + MOODS.length + 1} were not right.`);
+    if (wrong > 0) process.exitCode = 1;
+}
+
+main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+});

@@ -1,6 +1,7 @@
 # Media Library: data model and migration plan
 
-Draft for review, 18 December 2026. Nothing here is built yet.
+Written 18 December 2026, before anything was built. It explains why the data is
+shaped as it is; `docs/build-plan.md` says what exists now.
 
 Media Library is a ground-up rebuild of Watchlist. Its job is to track everything
 a household watches and plays, show where each title is available right now, and

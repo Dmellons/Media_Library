@@ -64,6 +64,13 @@
       "when": 1798077477253,
       "tag": "0008_poster_colors",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798141470752,
+      "tag": "0009_removals",
+      "breakpoints": true
     }
   ]
 }

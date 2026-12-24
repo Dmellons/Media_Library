@@ -143,8 +143,11 @@ export function dateLabel(date: string | null | undefined): string | null {
     return new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${date.slice(0, 10)}T00:00:00Z`));
 }
 
+/** Today by the server's clock, as an ISO date. */
+export const today = () => new Date().toLocaleDateString("en-CA");
+
 /** True for a day that has arrived, by the server's clock. No date means nobody has said, so no. */
-export const hasAired = (date: string | null | undefined) => Boolean(date) && date! <= new Date().toLocaleDateString("en-CA");
+export const hasAired = (date: string | null | undefined) => Boolean(date) && date! <= today();
 
 /** How long ago something happened: "3 hours ago", "yesterday". */
 export function agoLabel(at: Date, now = new Date()): string {

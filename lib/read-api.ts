@@ -6,8 +6,8 @@
 // rename or remove one. No database access here, so the tests can import it.
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { TitleDetails } from "@/db/schema";
-import type { Kind, Source, Status } from "./labels";
-import { showProgress } from "./progress";
+import { today, type Kind, type Source, type Status } from "./labels";
+import { airing, showProgress } from "./progress";
 import type { Where } from "./queries";
 
 // ---------------------------------------------------------------------------
@@ -154,7 +154,7 @@ function availability(where: Where | undefined) {
 
 function candidate(e: ReadEntry, where: Where | undefined) {
     const show = e.kind === "tv";
-    const progress = show ? showProgress(e, e.details.seasonEpisodes) : null;
+    const next = show ? showProgress(e, e.details.seasonEpisodes)?.next : null;
     return {
         ...base(e),
         plex_requested: e.plexRequested,
@@ -165,7 +165,7 @@ function candidate(e: ReadEntry, where: Where | undefined) {
         episodes: (show && e.details.episodes) || null,
         show_status: (show && e.details.showStatus) || null,
         last_watched: show && e.season && e.episode ? { season: e.season, episode: e.episode } : null,
-        next_episode: progress?.next ?? null,
+        next_episode: next && airing(next, e.details, [], today()).aired ? next : null,
     };
 }
 

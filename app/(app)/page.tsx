@@ -7,7 +7,7 @@ import { TonightPicks } from "@/components/tonight";
 import { BUTTON_QUIET, Chip, Empty, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { readDetailsLater } from "@/lib/catalog";
-import { KIND_LABELS } from "@/lib/labels";
+import { KIND_LABELS, dateLabel } from "@/lib/labels";
 import { NIGHT, colorsOf } from "@/lib/palette";
 import { readColorsLater, withColors } from "@/lib/poster-colors";
 import { getHousehold, newOnPlex, serviceChanges, subscriptionServices, tonightPicks, upNext } from "@/lib/queries";
@@ -80,11 +80,12 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
         <ul className="divide-y divide-line">
           {next.map((u) => {
             const service = subscriptionServices(u.where).find((s) => s.mine)?.name;
+            const { progress, next: episode, isBack } = u.show ?? {};
             const line =
               u.kind !== "tv"
                 ? "In progress"
-                : u.progress?.next
-                  ? `Season ${u.progress.next.season}, episode ${u.progress.next.episode}`
+                : episode
+                  ? `${isBack ? "New: season" : "Season"} ${episode.season}, episode ${episode.episode}${episode.aired ? "" : ` airs ${dateLabel(episode.airDate)}`}`
                   : u.season
                     ? `Watched up to season ${u.season}${u.episode ? `, episode ${u.episode}` : ""}`
                     : "Not started";
@@ -95,14 +96,14 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-lg leading-tight font-extrabold tracking-tight">{u.name}</div>
                     <div className="truncate text-[15px] text-muted">{[line, service].filter(Boolean).join(" · ")}</div>
-                    {u.progress && (
-                      <div role="img" aria-label={`${u.progress.watched} of ${u.progress.total} episodes watched`} className="mt-2 h-1 bg-raised">
-                        <div className="h-1 bg-accent" style={{ width: `${Math.round((u.progress.watched / u.progress.total) * 100)}%` }} />
+                    {progress && (
+                      <div role="img" aria-label={`${progress.watched} of ${progress.total} episodes watched`} className="mt-2 h-1 bg-raised">
+                        <div className="h-1 bg-accent" style={{ width: `${Math.round((progress.watched / progress.total) * 100)}%` }} />
                       </div>
                     )}
                   </div>
                 </Link>
-                {u.kind === "tv" && (
+                {u.kind === "tv" && (!episode || episode.aired) && (
                   <form action={watchedNext}>
                     <input type="hidden" name="titleId" value={u.id} />
                     <Submit aria-label={`Watched the next episode of ${u.name}`} className={BUTTON_QUIET}>

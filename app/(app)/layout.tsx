@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { BackButton, BottomNav, TopNav } from "@/components/nav";
 import { Sheet } from "@/components/sheet";
+import { UndoBar } from "@/components/undo";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { requestCount } from "@/lib/friends";
@@ -88,6 +89,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       </header>
       <div aria-hidden="true" className="mx-8 hidden border-b-[3px] border-ink md:mx-auto md:block md:w-[min(100%-4rem,1180px)]" />
       <main className="mx-auto w-full flex-1 px-4 pt-3 pb-28 md:max-w-[1244px] md:px-8 md:pt-8 md:pb-16">{children}</main>
+      <UndoBar user={user} />
       <BottomNav />
     </>
   );

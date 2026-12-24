@@ -16,6 +16,7 @@ import type { BoardGame } from "./bgg-parse";
 import { isComplete, type SeasonSummary } from "./about";
 import { gameDetails, type GameDetails } from "./igdb";
 import { isReading, type Kind, type Source } from "./labels";
+import { isFinishedAt, isOver, showProgress, type ShowFacts } from "./progress";
 import { issueDetails, metronConfigured } from "./metron";
 import { rottenTomatoes } from "./omdb";
 import { bookDetails } from "./openlibrary";
@@ -242,6 +243,31 @@ async function saveReading(titleId: string, { name, year, releaseDate, overview,
         .where(eq(schema.titles.id, titleId));
 }
 
+/** Once a show is over, finishes it for everyone who was up to date and waiting for more. */
+async function finishEndedShow(titleId: string, show: ShowFacts): Promise<void> {
+    if (!isOver(show.showStatus)) return;
+    const watching = await db
+        .select({ id: schema.entries.id, season: schema.entries.season, episode: schema.entries.episode, timesFinished: schema.entries.timesFinished })
+        .from(schema.entries)
+        .where(and(eq(schema.entries.titleId, titleId), eq(schema.entries.status, "in_progress")));
+    for (const e of watching) {
+        if (isFinishedAt(e, show)) await db.update(schema.entries).set({ status: "finished", finishedAt: new Date(), timesFinished: e.timesFinished + 1 }).where(eq(schema.entries.id, e.id));
+    }
+}
+
+/** Reads the episodes of the seasons people are in the middle of, so Tonight knows which have aired. */
+async function readCurrentSeasons(): Promise<void> {
+    const watching = await db
+        .selectDistinct({ id: schema.titles.id, source: schema.titles.source, sourceId: schema.titles.sourceId, details: schema.titles.details, season: schema.entries.season, episode: schema.entries.episode })
+        .from(schema.entries)
+        .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
+        .where(and(eq(schema.titles.kind, "tv"), eq(schema.entries.status, "in_progress")));
+    for (const show of watching) {
+        const next = showProgress(show, show.details.seasonEpisodes)?.next;
+        if (next) await seasonWithEpisodes(show, next.season);
+    }
+}
+
 /** Re-reads a title from its source and brings its availability up to date. */
 export async function refreshTitle(titleId: string): Promise<void> {
     const [title] = await db.select().from(schema.titles).where(eq(schema.titles.id, titleId)).limit(1);
@@ -272,7 +298,10 @@ export async function refreshTitle(titleId: string): Promise<void> {
                 refreshedAt: new Date(),
             })
             .where(eq(schema.titles.id, titleId));
-        if (title.kind === "tv") await syncSeasons(titleId, d.seasons);
+        if (title.kind === "tv") {
+            await syncSeasons(titleId, d.seasons);
+            await finishEndedShow(titleId, d.details);
+        }
         await syncAvailability(titleId, "tmdb", regions, await wantedFromTmdb(d.availability), firstRead);
     } else if (title.source === "igdb") {
         const g = await gameDetails(title.sourceId);
@@ -501,6 +530,8 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
         // TMDB allows far more than this; there is no reason to hurry.
         await new Promise((resolve) => setTimeout(resolve, 60));
     }
+
+    await readCurrentSeasons();
 
     // Game Pass: one catalogue read covers every game, so check them all.
     const catalogues = await Promise.all(regions.map((region) => gamePassCatalogue(region, { fresh: true })));

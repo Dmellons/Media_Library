@@ -182,6 +182,18 @@ Done:
   else: read other people's ratings only through `sharedWith()`. Tested on
   invented data with a stand-in for Google's sign-in, not the real one.
 
+- Shows and air dates (`standing` in `lib/progress.ts`, `upNext` in `lib/queries.ts`):
+  an unaired episode has no Watched button, someone up to date with a returning show
+  stays "in progress" rather than finished, and a finished show is back on Tonight when
+  something airs after the day it was finished. The dates fill in at the first daily
+  refresh after deploying.
+- Undo (`lib/undo.ts`, `components/undo.tsx`): removing an entry, copy, photo or play
+  puts its rows in `removals` for a day, and Undo is offered for ten minutes. Remove
+  things only through `removeWithUndo`. Needs migration `0009_removals`: run
+  `npm run db:migrate` before restarting on this code.
+- `npm run test:db` checks the privacy rules, Undo and Up next against a real Postgres.
+  It needs `TEST_DATABASE_URL`, a server where it may create and drop databases of its own.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

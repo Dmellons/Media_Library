@@ -8,9 +8,9 @@ import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql, t
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
-import { copyLabel, metaLine, STATUS_LABELS, type Kind, type Source, type Scope, type Status } from "./labels";
+import { copyLabel, metaLine, STATUS_LABELS, today, type Kind, type Source, type Scope, type Status } from "./labels";
 import type { PosterColors } from "./palette";
-import { showProgress, type ShowProgress } from "./progress";
+import { standing, type SeasonDates, type Standing } from "./progress";
 import type { ReadEntry } from "./read-api";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
@@ -291,28 +291,76 @@ export type UpNextRow = {
     posterUrl: string | null;
     season: number | null;
     episode: number | null;
-    progress: ShowProgress | null;
+    /** Null for anything but a show. */
+    show: Standing | null;
     where: Where;
 };
 
-/** What the viewer is part-way through. */
+/** Every season's date, and the dates of the episodes in those that have been read, by title. */
+export async function seasonDates(titleIds: string[]): Promise<Map<string, SeasonDates[]>> {
+    const byTitle = new Map<string, SeasonDates[]>();
+    if (titleIds.length === 0) return byTitle;
+    const rows = await db
+        .select({
+            titleId: schema.seasons.titleId,
+            number: schema.seasons.number,
+            airDate: schema.seasons.airDate,
+            episodeDates: sql<Record<string, string | null> | null>`(select jsonb_object_agg(e->>'number', e->>'airDate') from jsonb_array_elements(${schema.seasons.episodes}) e)`,
+        })
+        .from(schema.seasons)
+        .where(inArray(schema.seasons.titleId, titleIds));
+    for (const { titleId, ...season } of rows) byTitle.set(titleId, [...(byTitle.get(titleId) ?? []), season]);
+    return byTitle;
+}
+
+/** Where the viewer stands in one show today. */
+export async function showStanding(viewer: Viewer, title: { id: string; details: schema.TitleDetails }): Promise<Standing> {
+    const [[entry], dates] = await Promise.all([
+        db
+            .select({ status: schema.entries.status, season: schema.entries.season, episode: schema.entries.episode, finishedAt: schema.entries.finishedAt })
+            .from(schema.entries)
+            .where(and(eq(schema.entries.userId, viewer.id), eq(schema.entries.titleId, title.id)))
+            .limit(1),
+        seasonDates([title.id]),
+    ]);
+    return standing(entry ?? { status: null, season: null, episode: null, finishedAt: null }, title.details, dates.get(title.id) ?? [], today());
+}
+
+const UP_NEXT_SHOWN = 12;
+
+/**
+ * What the viewer is part-way through, and finished shows with something new to
+ * watch. What can be watched now comes first, then what has a date. A show with
+ * nothing more to watch and no date is left out until it has one.
+ */
 export async function upNext(viewer: Viewer): Promise<UpNextRow[]> {
     const rows = await db
-        .select({ ...titleColumns, season: schema.entries.season, episode: schema.entries.episode })
+        .select({ ...titleColumns, status: schema.entries.status, season: schema.entries.season, episode: schema.entries.episode, finishedAt: schema.entries.finishedAt })
         .from(schema.entries)
         .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
-        .where(and(eq(schema.entries.userId, viewer.id), eq(schema.entries.status, "in_progress")))
-        .orderBy(desc(schema.entries.updatedAt))
-        .limit(12);
-    const where = await whereFor(viewer, rows.map((r) => r.id));
-    return rows.map((r) => ({
+        .where(and(eq(schema.entries.userId, viewer.id), or(eq(schema.entries.status, "in_progress"), and(eq(schema.entries.status, "finished"), eq(schema.titles.kind, "tv")))))
+        .orderBy(desc(schema.entries.updatedAt));
+    const dates = await seasonDates(rows.filter((r) => r.kind === "tv").map((r) => r.id));
+    const now = today();
+    /** 0 can be watched now, 1 has a date, 2 has nothing to show. */
+    const rank = (r: { status: Status | null; show: Standing | null }) => {
+        if (!r.show?.progress) return r.status === "in_progress" ? 0 : 2;
+        return r.show.next?.aired ? 0 : r.show.next?.airDate ? 1 : 2;
+    };
+    const shown = rows
+        .map((r) => ({ ...r, show: r.kind === "tv" ? standing(r, r.details, dates.get(r.id) ?? [], now) : null }))
+        .filter((r) => rank(r) < 2)
+        .sort((a, b) => rank(a) - rank(b))
+        .slice(0, UP_NEXT_SHOWN);
+    const where = await whereFor(viewer, shown.map((r) => r.id));
+    return shown.map((r) => ({
         id: r.id,
         kind: r.kind,
         name: r.name,
         posterUrl: r.posterUrl,
         season: r.season,
         episode: r.episode,
-        progress: r.kind === "tv" ? showProgress(r, r.details.seasonEpisodes) : null,
+        show: r.show,
         where: where.get(r.id) ?? EMPTY,
     }));
 }
@@ -485,6 +533,17 @@ export async function getCopy(viewer: Viewer, copyId: string) {
         .where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, viewer.householdId)))
         .limit(1);
     return copy ? { ...copy, photoIds: (await photoIds(viewer, eq(schema.copies.id, copy.id))).get(copy.id) ?? [] } : null;
+}
+
+/** What to call a copy after it is gone: "the PS5 disc of Hades". */
+export async function copyName(viewer: Viewer, copyId: string): Promise<string> {
+    const [copy] = await db
+        .select({ format: schema.copies.format, platform: schema.copies.platform, label: schema.copies.label, title: schema.titles.name })
+        .from(schema.copies)
+        .leftJoin(schema.titles, eq(schema.titles.id, schema.copies.titleId))
+        .where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, viewer.householdId)))
+        .limit(1);
+    return copy ? `the ${copyLabel(copy)} copy of ${copy.title ?? copy.label ?? "something unmatched"}` : "a copy";
 }
 
 /** One of the household's photos, as a JPEG. */

@@ -14,6 +14,7 @@ import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
 import { ratingColumns } from "@/lib/friends";
 import { readPlayers } from "@/lib/game-night";
 import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
+import { isMood, MOST_MOODS } from "@/lib/moods";
 import { canTrack, isFinishedAt } from "@/lib/progress";
 import { plexConfigured } from "@/lib/plex";
 import { beginPlexSync, finishPlexSync } from "@/lib/plex-sync";
@@ -170,6 +171,16 @@ export async function saveReview(form: FormData) {
     const title = await getTitle(text(form, "titleId"));
     if (!title) return;
     await upsertEntry(user.id, title.id, { review: text(form, "review").slice(0, 5000) || null });
+    refreshAll();
+}
+
+/** The person's own word on how a title feels. Choosing none goes back to the AI server's. */
+export async function setMoods(form: FormData) {
+    const user = await requireUser();
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    const moods = [...new Set(form.getAll("mood").filter(isMood))].slice(0, MOST_MOODS);
+    await upsertEntry(user.id, title.id, { moods: moods.length > 0 ? moods : null });
     refreshAll();
 }
 

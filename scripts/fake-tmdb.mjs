@@ -247,7 +247,8 @@ createServer(async (req, res) => {
     if (url.pathname === "/ai/v1/chat/completions") {
         let body = "";
         for await (const chunk of req) body += chunk;
-        const [system, user] = JSON.parse(body).messages;
+        const { messages, response_format } = JSON.parse(body);
+        const [system, user] = messages;
         if (Array.isArray(user.content)) {
             const jpeg = Buffer.from(user.content.find((p) => p.type === "image_url").image_url.url.split(",")[1], "base64");
             const answer = COVERS[process.env.COVER ?? cover++ % COVERS.length];
@@ -255,6 +256,31 @@ createServer(async (req, res) => {
             await new Promise((done) => setTimeout(done, 1500));
             if (answer === "blind") return res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "image input is not supported" } }));
             return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] }));
+        }
+        const format = response_format?.json_schema?.name;
+        const reply = (value) => res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(value) } }] }));
+        if (/break/i.test(user.content)) return res.writeHead(500).end();
+        // The library filter: a few words are understood, enough to try the screens.
+        if (format === "library_filter") {
+            const has = (re) => re.test(user.content);
+            console.log(`--- library question: ${user.content}`);
+            await new Promise((done) => setTimeout(done, 800));
+            return reply({
+                kinds: has(/board game/i) ? ["board_game"] : has(/film|movie/i) ? ["movie"] : has(/show/i) ? ["tv"] : [],
+                genres: [], moods: ["funny", "tense", "sad", "epic"].filter((m) => has(new RegExp(m, "i"))), attention: null,
+                min_minutes: null, max_minutes: has(/short/i) ? 100 : has(/under an hour/i) ? 60 : null, players: has(/four/i) ? 4 : null,
+                have: has(/own/i) ? "own" : "now", seen: "no", from_year: null, to_year: null, loved: false, name: "", together: has(/\bus\b/i), sort: has(/newest/i) ? "newest" : "fit",
+            });
+        }
+        // Every other one on the list, last first, and a number that is not on it.
+        if (format === "picks") {
+            const numbers = [...user.content.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])).filter((n) => n % 2);
+            return reply({ picks: [{ number: 999, reason: "Not on the list." }, ...numbers.reverse().map((number) => ({ number, reason: "It fits what you asked, says the stand-in." }))].slice(0, 8) });
+        }
+        if (format === "moods") {
+            const moods = ["funny", "tense", "epic", "cozy", "sad"];
+            const n = [...user.content].reduce((sum, c) => sum + c.charCodeAt(0), 0);
+            return reply({ moods: [...new Set([moods[n % 5], moods[(n >> 3) % 5]])], attention: ["easy", "normal", "full"][n % 3] });
         }
         console.log(`--- asked: ${user.content}\n${system.content}`);
         if (/break/i.test(user.content)) return res.writeHead(500).end();

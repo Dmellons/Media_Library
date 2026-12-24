@@ -203,6 +203,20 @@ Done:
   build on every pull request. `npm run typecheck` writes Next's route types first;
   a bare `tsc` in a fresh checkout fails without them.
 
+- The AI server (`lib/ai.ts`; llama.cpp on the home network) does four jobs: suggestions
+  in words, cover photos, questions about the library, and mood labels. Give it an
+  answer schema (`format`), check what comes back field by field, and never ask it for
+  facts the database has. Work nobody waits for passes `background: true`. Settings
+  shows admins which model answers. `npm run ask:check` puts known questions to it:
+  run it after changing the model or a prompt.
+- Ask (`/ask`, `lib/ask.ts`, `lib/ask-library.ts`): the model turns a question into a
+  filter, the app does the finding, and the model orders the matches and says why.
+- Moods (`lib/moods.ts`, `lib/mood-labels.ts`): after the daily refresh the AI server
+  labels every title somebody has, once; the first night does the whole library. A
+  person can say otherwise on the title page (`entries.moods`). Tonight filters by them.
+  Raise `MOOD_VERSION` to label everything again. Needs migration `0010_moods`: run
+  `npm run db:migrate` before restarting on this code.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

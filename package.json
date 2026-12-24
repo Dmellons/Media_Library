@@ -15,6 +15,7 @@
     "reading:check": "tsx --env-file=.env scripts/check-reading.ts",
     "bgg:check": "tsx --env-file=.env scripts/check-bgg.ts",
     "cover:check": "tsx --conditions=react-server --env-file=.env scripts/check-cover.ts",
+    "ask:check": "tsx --conditions=react-server --env-file=.env scripts/check-ask.ts",
     "test": "tsx --test migration/*.test.ts lib/*.test.ts",
     "test:db": "tsx --conditions=react-server --test tests/db/*.test.ts",
     "typecheck": "next typegen && tsc --noEmit",

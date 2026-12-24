@@ -27,6 +27,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   );
   const menu = [
     { href: "/friends", label: "Friends", about: waiting ?? "What they rated, and who sees your ratings", news: waiting !== null },
+    ...(aiConfigured() ? [{ href: "/ask", label: "Ask", about: "Find something you have, in your own words" }] : []),
     { href: "/shelf/scan", label: aiConfigured() ? "Scan a barcode or cover" : "Scan a barcode", about: "Add a Blu-ray, a game disc or a board game" },
     { href: "/shelf/game-night", label: "Game night", about: "What to play, by players and time" },
     { href: "/shelf/import", label: "Import games", about: "Steam, PlayStation, Xbox or a list of discs" },

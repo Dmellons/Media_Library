@@ -79,7 +79,7 @@ test("reasons say what the person did", () => {
 });
 
 test("a model's answer is found inside thinking and code fences", () => {
-    const picks = parseAiAnswer('<think>{"suggestions": []}</think>Here:\n```json\n{"suggestions":[{"title":"Heat","type":"movie","year":"1995","reason":" Tense \\n heist. "},{"title":"","type":"movie"},{"title":"X","type":"book"},null]}\n```');
+    const picks = parseAiAnswer('<think>{"suggestions": []}</think>Here:\n```json\n{"suggestions":[{"title":"Heat","type":"movie","year":"1995","reason":" Tense \\n heist. "},{"title":"","type":"movie"},{"title":"X","type":"podcast"},null]}\n```');
     assert.deepEqual(picks, [{ name: "Heat", kind: "movie", year: 1995, reason: "Tense heist." }]);
     assert.equal(parseAiAnswer("Sorry, no."), null);
     assert.equal(parseAiAnswer('{"other": 1}'), null);

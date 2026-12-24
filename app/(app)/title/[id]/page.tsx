@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { addCopy, removeCopy, removeEntry, removePlay, requestOnPlex, saveReview, setProgress, setRating, setRatingShared, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
+import { addCopy, removeCopy, removeEntry, removePlay, requestOnPlex, saveReview, setMoods, setProgress, setRating, setRatingShared, setStatus, toggleFavorite, watchedNext } from "@/app/actions";
 import { AboutFacts, CastRow, RottenTomatoes, Screenshots, SeasonList, Trailers } from "@/components/about";
 import { PoweredByBgg } from "@/components/bgg";
 import { CopyPhotos } from "@/components/copy-photo";
@@ -17,6 +17,7 @@ import { refreshForPage, seasonWithEpisodes } from "@/lib/catalog";
 import { friendRatings } from "@/lib/friends";
 import { andList, weightOf, winners } from "@/lib/game-night";
 import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, hasAired, isReading, metaLine, onServices, runtimeLabel } from "@/lib/labels";
+import { MOOD_KEYS, MOODS, MOST_MOODS, moodsOf } from "@/lib/moods";
 import { colorsOf } from "@/lib/palette";
 import { withColors } from "@/lib/poster-colors";
 import { firstName, getHousehold, getTitle, hasPsPlus, playsOf, recentGuests, showStanding, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
@@ -78,6 +79,7 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
     friendRatings(user, title.id),
   ]);
   const about = title.about ?? {};
+  const moods = moodsOf(entry?.moods, title.moods);
   const services = subscriptionServices(where);
   const paid = [...new Map(where.services.filter((s) => s.type === "rent" || s.type === "buy").map((s) => [s.name, s])).values()];
   const isBoard = title.kind === "board_game";
@@ -311,6 +313,27 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
             </form>
           </Sheet>
         </div>
+        {(moods.length > 0 || entry) && (
+          <div className="flex flex-wrap items-center gap-x-3 text-sm text-muted">
+            {moods.length > 0 && <span>Feels {moods.map((m) => MOODS[m].toLowerCase()).join(", ")}.</span>}
+            <Sheet label={moods.length > 0 ? "Change" : "Say how it feels"} title={`How ${title.name} feels`} buttonLabel={moods.length > 0 ? "Change how it feels" : undefined} buttonClassName="min-h-11 text-ink underline">
+              <form action={setMoods} className="flex flex-col gap-4">
+                {hidden}
+                <p className="text-sm text-muted">Pick up to {MOST_MOODS}. Tonight can then find it by mood. {entry?.moods && title.moods && "Pick none to go back to what the AI server said."}</p>
+                <fieldset className="flex flex-wrap gap-2">
+                  <legend className="sr-only">Moods</legend>
+                  {MOOD_KEYS.map((m) => (
+                    <label key={m} className="inline-flex min-h-11 items-center rounded-md bg-raised px-4 font-semibold has-checked:bg-accent has-checked:text-on-accent has-focus-visible:outline-3 has-focus-visible:outline-accent">
+                      <input type="checkbox" name="mood" value={m} defaultChecked={moods.includes(m)} className="sr-only" />
+                      {MOODS[m]}
+                    </label>
+                  ))}
+                </fieldset>
+                <Submit className={BUTTON_PRIMARY}>Save</Submit>
+              </form>
+            </Sheet>
+          </div>
+        )}
         {entry?.rating && (
           <form action={setRatingShared} className="flex flex-wrap items-center gap-x-2 text-sm text-muted">
             {hidden}

@@ -12,16 +12,17 @@ import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { askModel } from "./ai";
 import type { CurrentUser } from "./auth";
+import { candidatesFor } from "./barcode-lookup";
 import { ensureTitle, refreshIfStale } from "./catalog";
 import { gamePassCatalogue, tiersFor } from "./gamepass";
-import { searchGames, similarGames } from "./igdb";
-import type { Kind } from "./labels";
+import { similarGames } from "./igdb";
+import type { Kind, Source } from "./labels";
 import { availableNow, getHousehold, getTitle, knownTitles, whereFor, type Where } from "./queries";
-import { chooseSeeds, keyOf, matchPick, parseAiAnswer, pickMixed, rankSimilar, reasonFor, weightOf, type Seed, type Similar, type TasteTitle } from "./taste";
-import { searchTmdb, tmdbAvailability, tmdbSimilar } from "./tmdb";
+import { chooseSeeds, keyOf, matchPick, parseAiAnswer, pickMixed, rankSimilar, reasonFor, SUGGEST_FORMAT, weightOf, type Seed, type Similar, type TasteTitle } from "./taste";
+import { tmdbAvailability, tmdbSimilar } from "./tmdb";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
-type NewSuggestion = { kind: Similar["kind"]; source: Similar["source"]; sourceId: string; name: string; reason: string | null };
+type NewSuggestion = { kind: Kind; source: Source; sourceId: string; name: string; reason: string | null };
 
 const BATCH = 18;
 /** How many of the best ranked are checked for being on the household's services. */
@@ -93,7 +94,8 @@ async function saveBatch(userId: string, picks: NewSuggestion[], prompt: string 
     };
     await Promise.all([
         inTurn(picks.filter((p) => p.source === "tmdb"), 4, read),
-        inTurn(picks.filter((p) => p.source === "igdb"), 1, read),
+        // The others allow few requests as well, and wait in lines of their own.
+        ...(["igdb", "bgg", "openlibrary", "metron"] as const).map((source) => inTurn(picks.filter((p) => p.source === source), 1, read)),
     ]);
     const now = Date.now();
     await db.insert(schema.suggestions).values(
@@ -201,31 +203,31 @@ function systemPrompt(taste: TasteTitle[]): string {
     const disliked = taste.filter((t) => weightOf(t) < 0);
     const list = (titles: TasteTitle[], most: number) =>
         titles.slice(0, most).map((t) => `"${t.name}"${t.rating ? ` (${t.rating}/10)` : ""}`).join(", ") || "nothing yet";
-    return `You suggest movies, TV shows and video games to one person. Answer their request, using their taste to choose between things that fit it.
+    return `You suggest movies, TV shows, video games, board games, books and comics to one person. Answer their request, using their taste to choose between things that fit it.
 
 Their taste, strongest first: ${list(liked, 30)}
 Did not like: ${list(disliked, 20)}
 Already in their library, so never suggest these: ${list(taste, 250)}
 
-Only suggest real, released titles. Give the exact title and year. If the request names a kind (movie, show or game), suggest only that kind.
+Only suggest real, released titles. Give the exact title and year. If the request names or implies a kind, suggest only that kind. If it does not, suggest movies, shows and video games.
 Write each reason to them as "you", in one plain sentence of at most 20 words, saying how it fits the request.
 
 Answer with JSON only, in this form, with 12 suggestions, best first:
-{"suggestions": [{"title": "Exact title", "type": "movie" | "tv" | "game", "year": 1999, "reason": "One sentence."}]}`;
+{"suggestions": [{"title": "Exact title", "type": "movie" | "tv" | "game" | "board_game" | "book" | "comic", "year": 1999, "reason": "One sentence."}]}`;
 }
 
 /** Answers a request in words and saves what it finds under that request. Throws when the AI server cannot answer. */
 export async function askForSuggestions(viewer: Viewer, prompt: string): Promise<"saved" | "nothing_new"> {
     const { taste, never } = await readTaste(viewer.id);
-    const answer = parseAiAnswer(await askModel(systemPrompt(taste), prompt));
+    const answer = parseAiAnswer(await askModel(systemPrompt(taste), prompt, { format: SUGGEST_FORMAT }));
     if (!answer) throw new Error("The AI server's answer could not be read");
 
     const wanted = answer.slice(0, 12);
     const lookUp = async (pick: (typeof wanted)[number]) => {
         try {
-            const results: { kind: Similar["kind"]; source: Similar["source"]; sourceId: string; name: string; year: number | null }[] = pick.kind === "video_game"
-                ? (await searchGames(pick.name)).map((g) => ({ ...g, kind: "video_game" as const, source: "igdb" as const }))
-                : (await searchTmdb(pick.name)).map((r) => ({ ...r, source: "tmdb" as const }));
+            const hint = pick.kind === "movie" || pick.kind === "tv" ? "screen" : pick.kind;
+            const { candidates: results, failed } = await candidatesFor(pick.name, hint);
+            if (failed) return [];
             const match = matchPick(pick, results);
             return match ? [{ kind: match.kind, source: match.source, sourceId: match.sourceId, name: match.name, reason: pick.reason }] : [];
         } catch (error) {

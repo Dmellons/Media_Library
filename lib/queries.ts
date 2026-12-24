@@ -9,6 +9,7 @@ import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
 import { copyLabel, metaLine, STATUS_LABELS, today, type Kind, type Source, type Scope, type Status } from "./labels";
+import { moodsOf, type Mood } from "./moods";
 import type { PosterColors } from "./palette";
 import { standing, type SeasonDates, type Standing } from "./progress";
 import type { ReadEntry } from "./read-api";
@@ -261,6 +262,9 @@ export type TonightPick = {
     posterColors: PosterColors | null;
     runtimeMinutes: number | null;
     details: schema.TitleDetails;
+    moods: Mood[];
+    /** Easy to follow while doing something else. */
+    easy: boolean;
     where: Where;
 };
 
@@ -272,7 +276,13 @@ export async function tonightPicks(viewer: Viewer, together: boolean): Promise<{
     const household = await getHousehold(viewer.householdId);
     const memberIds = together ? household.members.map((m) => m.id) : [viewer.id];
     const rows = await db
-        .select({ ...titleColumns, addedAt: sql<Date>`min(${schema.entries.addedAt})` })
+        .select({
+            ...titleColumns,
+            labels: schema.titles.moods,
+            // Their own word on it, if they gave one: the viewer's, not somebody else's.
+            ownMoods: sql<string[] | null>`(array_agg(to_jsonb(${schema.entries.moods})) filter (where ${schema.entries.userId} = ${viewer.id}))[1]`,
+            addedAt: sql<Date>`min(${schema.entries.addedAt})`,
+        })
         .from(schema.entries)
         .innerJoin(schema.titles, eq(schema.titles.id, schema.entries.titleId))
         .where(and(inArray(schema.entries.userId, memberIds), eq(schema.entries.status, "queued")))
@@ -280,7 +290,7 @@ export async function tonightPicks(viewer: Viewer, together: boolean): Promise<{
         .having(sql`count(distinct ${schema.entries.userId}) = ${memberIds.length}`)
         .orderBy(sql`min(${schema.entries.addedAt}) desc`);
     const where = await whereFor(viewer, rows.map((r) => r.id));
-    const picks = rows.map((r) => ({ ...r, where: where.get(r.id) ?? EMPTY })).filter((r) => availableNow(r.where));
+    const picks = rows.map(({ labels, ownMoods, ...r }) => ({ ...r, moods: moodsOf(ownMoods, labels), easy: labels?.attention === "easy", where: where.get(r.id) ?? EMPTY })).filter((r) => availableNow(r.where));
     return { picks, queued: rows.length };
 }
 

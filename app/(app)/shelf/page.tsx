@@ -2,15 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Bookcase, type ShelfBay, type ShelfItem } from "@/components/bookcase";
 import { ShelfFilterBar } from "@/components/shelf-filter";
-import { BUTTON_PRIMARY, BUTTON_QUIET, Chip, ChipRow, Empty, PageTitle } from "@/components/ui";
+import { BUTTON_PRIMARY, BUTTON_QUIET, Chip, ChipRow, Empty, PageTitle, SectionTitle } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
-import { KIND_LABELS, STATUS_LABELS, copyLabel, isReading, photoUrl, playersLabel, playTimeLabel, runtimeLabel } from "@/lib/labels";
+import { KIND_LABELS, STATUS_LABELS, copyLabel, dateLabel, isReading, photoUrl, playersLabel, playTimeLabel, runtimeLabel } from "@/lib/labels";
 import { colorsOf } from "@/lib/palette";
 import { readColorsLater } from "@/lib/poster-colors";
 import { firstName, getHousehold, shelf, type ShelfCopy } from "@/lib/queries";
 import { filterOptions, isFiltering, matches, readFilter, writeFilter, type Filterable } from "@/lib/shelf-filter";
 import { spineOf } from "@/lib/spine";
+import { lentOut } from "@/lib/things";
+import { markReturned } from "@/app/shelf-actions";
+import { Submit } from "@/components/submit";
 
 export const metadata: Metadata = { title: "Shelf" };
 
@@ -49,7 +52,7 @@ const filterable = ({ first: c, formats }: ReturnType<typeof byTitle>[number]): 
 export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
   const user = await requireUser();
   const params = await searchParams;
-  const [{ copies, plays }, household] = await Promise.all([shelf(user), getHousehold(user.householdId)]);
+  const [{ copies, plays }, household, lent] = await Promise.all([shelf(user), getHousehold(user.householdId), lentOut(user)]);
 
   const groups: Record<Section, ReturnType<typeof byTitle>> = {
     discs: byTitle(copies.filter((c) => ["bluray_4k", "bluray", "dvd"].includes(c.format) || (c.kind !== "video_game" && !isReading(c.kind) && c.format === "digital_other"))),
@@ -93,6 +96,8 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
       ["Players", playersLabel(c.details)?.replace(/ players?$/, "")],
       ["Takes", c.kind === "board_game" && playTimeLabel(c)],
       ["Played", c.kind === "board_game" && !c.details?.isExpansion && (played ? `${played.count} ${played.count === 1 ? "time" : "times"}` : "Not yet")],
+      ["In", c.boxName],
+      ["Lent to", c.lentTo],
       ["Status", c.myStatus && STATUS_LABELS[c.myStatus]],
     ];
     return {
@@ -204,7 +209,37 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
         <Bookcase key={`${show}:${players[0]}`} bays={standing} whole={Boolean(show)} pull={pull} />
       )}
 
+      {lent.length > 0 && (
+        <section className="mt-4 max-w-2xl">
+          <SectionTitle>Lent out</SectionTitle>
+          <ul className="divide-y divide-line">
+            {lent.map((l) => (
+              <li key={l.href} className="flex items-center gap-3 py-2">
+                <Link href={l.href} className="min-w-0 flex-1 py-1">
+                  <span className="block font-semibold">{l.name}</span>
+                  <span className="block text-sm text-muted">{[`${l.to} has it`, l.at && `since ${dateLabel(l.at)}`, l.what].filter(Boolean).join(" · ")}</span>
+                </Link>
+                <form action={markReturned}>
+                  <input type="hidden" name={l.href.startsWith("/things/") ? "thingId" : "copyId"} value={l.href.split("/").at(-1)} />
+                  <Submit aria-label={`${l.name} is back`} className={BUTTON_QUIET}>
+                    It&apos;s back
+                  </Submit>
+                </form>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <p className="mt-2 flex flex-wrap gap-x-6 text-[15px] font-semibold">
+        <Link href="/things" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
+          Guitars and other things
+        </Link>
+        {aiConfigured() && (
+          <Link href="/shelf/photo" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
+            Photograph a shelf
+          </Link>
+        )}
         <Link href="/discover" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
           Add by searching
         </Link>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { nearestHits, parseSearch, parseThings, plainText, rankGames } from "./bgg-parse";
+import { nearestHits, NoSuchPlayerError, parseCollection, parsePlays, parseSearch, parseThings, plainText, rankGames } from "./bgg-parse";
 
 const poll = (rows: [string, number, number, number][]) =>
     `<poll name="suggested_numplayers" title="" totalvotes="50">${rows.map(([n, best, good, bad]) => `<results numplayers="${n}"><result value="Best" numvotes="${best}"/><result value="Recommended" numvotes="${good}"/><result value="Not Recommended" numvotes="${bad}"/></results>`).join("")}</poll>`;
@@ -61,3 +61,27 @@ test("the nearest names are read, and the best known game comes first", () => {
 });
 
 test("unknown entities are left alone", () => assert.equal(plainText("A &foo; B &#233;"), "A &foo; B é"));
+
+test("a collection is each owned game once", () => {
+    const item = (id: number, name: string, own = 1) => `<item objecttype="thing" objectid="${id}" subtype="boardgame" collid="${id}"><name sortindex="5">${name}</name><yearpublished>2019</yearpublished><thumbnail>https://cf.geekdo-images.com/t.jpg</thumbnail><status own="${own}"/><numplays>0</numplays></item>`;
+    const games = parseCollection(`<items totalitems="4">${item(2, "Zebra &amp; Co")}${item(1, "7 Wonders")}${item(1, "7 Wonders")}${item(3, "Sold", 0)}</items>`);
+    assert.deepEqual(games.map((g) => [g.sourceId, g.name, g.year]), [["1", "7 Wonders", 2019], ["2", "Zebra & Co", 2019]]);
+    assert.equal(parseCollection(`<items totalitems="1">${item(1, "1846")}</items>`)[0].name, "1846");
+    assert.deepEqual(parseCollection(`<items totalitems="0"/>`), []);
+    assert.throws(() => parseCollection("<errors><error><message>Invalid username specified</message></error></errors>"), NoSuchPlayerError);
+    assert.throws(() => parseCollection("<message>Please wait</message>"));
+});
+
+test("plays are read with who was there and who won", () => {
+    const { total, plays } = parsePlays(`<plays username="me" userid="1" total="205" page="1">
+        <play id="9" date="2026-01-02" quantity="2" length="0"><item name="A" objecttype="thing" objectid="10"/><comments>Close &amp;amp; fun</comments>
+        <players><player username="me" name="David" win="1"/><player username="" name="Sam" win="0"/><player username="" name="" win="0"/></players></play>
+        <play id="8" date="0000-00-00" quantity="1" length="30"><item name="A" objecttype="thing" objectid="10"/></play>
+        <play id="7" date="2025-12-31" quantity="1" length="30"><item name="A" objecttype="thing" objectid="10"/></play></plays>`);
+    assert.equal(total, 205);
+    assert.deepEqual(plays, [
+        { id: "9", sourceId: "10", date: "2026-01-02", times: 2, minutes: null, notes: "Close & fun", players: [{ username: "me", name: "David", won: true }, { username: null, name: "Sam", won: false }] },
+        { id: "7", sourceId: "10", date: "2025-12-31", times: 1, minutes: 30, notes: null, players: [] },
+    ]);
+    assert.deepEqual(parsePlays(`<plays username="me" userid="1" total="0" page="1"></plays>`), { total: 0, plays: [] });
+});

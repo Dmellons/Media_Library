@@ -92,6 +92,29 @@ export function genreTaste(taste: TasteTitle[]): Map<string, number> {
     return totals;
 }
 
+/** How well a title's genres suit one taste, from -1 to 1. A title with no genres is neither here nor there. */
+export function genreFit(title: { kind: Kind; genres: string[] }, taste: Map<string, number>): number {
+    const keys = genreKeys(title);
+    return keys.length ? keys.reduce((sum, k) => sum + (taste.get(k) ?? 0), 0) / keys.length : 0;
+}
+
+/**
+ * Titles in the order they suit everybody. The one who would like it least counts
+ * most, so nobody sits through something only the other enjoys, and a title
+ * somebody would rather not see is left out.
+ */
+export function suitEveryone<T extends { kind: Kind; genres: string[] }>(titles: T[], tastes: Map<string, number>[]): T[] {
+    return titles
+        .map((title) => {
+            const fits = tastes.map((taste) => genreFit(title, taste));
+            const least = Math.min(...fits);
+            return { title, least, value: least + fits.reduce((a, b) => a + b, 0) / fits.length / 2 };
+        })
+        .filter((t) => t.least >= 0)
+        .sort((a, b) => b.value - a.value)
+        .map((t) => t.title);
+}
+
 /** Merges every seed's similar titles and ranks them, leaving out `exclude` and anything not out by `today`. */
 export function rankSimilar(found: { seed: Seed; similar: Similar[] }[], taste: TasteTitle[], exclude: Set<string>, today: string): Ranked[] {
     const genres = genreTaste(taste);
@@ -110,8 +133,7 @@ export function rankSimilar(found: { seed: Seed; similar: Similar[] }[], taste: 
     return [...merged.values()]
         .map(({ title, parts }) => {
             parts.sort((a, b) => b.value - a.value);
-            const keys = genreKeys(title);
-            const genre = keys.length ? keys.reduce((sum, k) => sum + (genres.get(k) ?? 0), 0) / keys.length : 0;
+            const genre = genreFit(title, genres);
             // A score from a handful of people says little.
             const quality = title.score === null ? 0 : ((title.score - 6.5) / 3.5) * Math.min(1, title.votes / 100);
             const value = parts.reduce((sum, p) => sum + p.value, 0) + genre * 0.5 + quality * 0.5;

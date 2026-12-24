@@ -35,6 +35,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
       : []),
     { href: "/shelf/scan", label: aiConfigured() ? "Scan a barcode or cover" : "Scan a barcode", about: "Add a Blu-ray, a game disc or a board game" },
     { href: "/shelf/game-night", label: "Game night", about: "What to play, by players and time" },
+    { href: "/things", label: "Guitars and other things", about: "What you own, its serial numbers and what it is worth" },
     { href: "/shelf/import", label: "Import games", about: "Steam, PlayStation, Xbox or a list of discs" },
     { href: "/settings", label: "Settings", about: "Your streaming services and household" },
     ...(user.role === "admin" ? [{ href: "/settings/plex", label: "Plex", about: "Sync the server and see requests" }] : []),

@@ -8,11 +8,13 @@ import { and, asc, desc, eq, exists, gt, ilike, inArray, isNull, max, or, sql, t
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { findWords, type FoundTitle } from "./find";
+import { andList } from "./game-night";
 import { copyLabel, metaLine, STATUS_LABELS, today, type Kind, type Source, type Scope, type Status } from "./labels";
 import { moodsOf, type Mood } from "./moods";
 import type { PosterColors } from "./palette";
 import { standing, type SeasonDates, type Standing } from "./progress";
 import type { ReadEntry } from "./read-api";
+import { genreTaste, suitEveryone } from "./taste";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
 
@@ -87,7 +89,7 @@ export function whereLine(where: Where): string {
 /** The ids of the photos of each of the household's copies, oldest first. */
 async function photoIds(viewer: Viewer, which?: SQL): Promise<Map<string, string[]>> {
     const rows = await db
-        .select({ copyId: schema.photos.copyId, id: schema.photos.id })
+        .select({ copyId: schema.copies.id, id: schema.photos.id })
         .from(schema.photos)
         .innerJoin(schema.copies, eq(schema.copies.id, schema.photos.copyId))
         .where(and(eq(schema.photos.householdId, viewer.householdId), which))
@@ -294,6 +296,40 @@ export async function tonightPicks(viewer: Viewer, together: boolean): Promise<{
     return { picks, queued: rows.length };
 }
 
+/**
+ * Films and shows only some of the household have queued, that can be started
+ * now and suit everyone, best first. One that anybody has started, finished or
+ * given up on is left out.
+ */
+export async function picksForAll(viewer: Viewer, most = 12): Promise<(TonightPick & { queuedBy: string })[]> {
+    const { titles: t, entries: e } = schema;
+    const { members } = await getHousehold(viewer.householdId);
+    const library = await db
+        .select({ userId: e.userId, titleId: t.id, kind: t.kind, source: t.source, sourceId: t.sourceId, name: t.name, genres: t.genres, status: e.status, rating: e.rating, isFavorite: e.isFavorite })
+        .from(e)
+        .innerJoin(t, eq(t.id, e.titleId))
+        .where(inArray(e.userId, members.map((m) => m.id)));
+    const tastes = members.map((m) => genreTaste(library.filter((r) => r.userId === m.id)));
+    const byTitle = new Map<string, typeof library>();
+    for (const r of library) if (r.kind === "movie" || r.kind === "tv") byTitle.set(r.titleId, [...(byTitle.get(r.titleId) ?? []), r]);
+    const wanted = [...byTitle.values()].flatMap((rows) => {
+        const queued = rows.filter((r) => r.status === "queued");
+        const open = rows.every((r) => (r.status === "queued" || r.status === null) && (r.rating ?? 10) > 4);
+        return open && queued.length > 0 && queued.length < members.length ? [{ ...rows[0], by: queued.map((r) => r.userId) }] : [];
+    });
+    const where = await whereFor(viewer, wanted.map((r) => r.titleId));
+    const chosen = suitEveryone(wanted.filter((r) => availableNow(where.get(r.titleId) ?? EMPTY)), tastes).slice(0, most);
+    if (chosen.length === 0) return [];
+    const rows = await db.select({ ...titleColumns, labels: t.moods }).from(t).where(inArray(t.id, chosen.map((c) => c.titleId)));
+    return chosen.flatMap((c) => {
+        const row = rows.find((r) => r.id === c.titleId);
+        if (!row) return [];
+        const { labels, ...title } = row;
+        const names = c.by.map((id) => (id === viewer.id ? "your" : `${firstName(members.find((m) => m.id === id)!.name)}'s`));
+        return [{ ...title, moods: moodsOf(null, labels), easy: labels?.attention === "easy", where: where.get(c.titleId) ?? EMPTY, queuedBy: `In ${andList(names)} queue` }];
+    });
+}
+
 export type UpNextRow = {
     id: string;
     kind: Kind;
@@ -434,6 +470,7 @@ export async function titleSeasons(titleId: string) {
         .select({
             number: schema.seasons.number,
             name: schema.seasons.name,
+            overview: schema.seasons.overview,
             airDate: schema.seasons.airDate,
             posterUrl: schema.seasons.posterUrl,
             episodeCount: schema.seasons.episodeCount,
@@ -485,6 +522,10 @@ export type ShelfCopy = {
     platform: string | null;
     edition: string | null;
     label: string | null;
+    /** Who has it, when somebody borrowed it. */
+    lentTo: string | null;
+    /** The box set it came in. */
+    boxName: string | null;
     titleId: string | null;
     kind: Kind | null;
     name: string | null;
@@ -497,6 +538,8 @@ export type ShelfCopy = {
     myStatus: Status | null;
 };
 
+const BOX_NAME = sql<string | null>`(select box.label from copies box where box.id = ${schema.copies.boxSetId})`;
+
 export async function shelf(viewer: Viewer) {
     const [copies, photos, [{ services }], plays] = await Promise.all([
         db
@@ -507,6 +550,8 @@ export async function shelf(viewer: Viewer) {
                 platform: schema.copies.platform,
                 edition: schema.copies.edition,
                 label: schema.copies.label,
+                lentTo: schema.copies.lentTo,
+                boxName: BOX_NAME,
                 titleId: schema.titles.id,
                 kind: schema.titles.kind,
                 name: schema.titles.name,
@@ -521,7 +566,8 @@ export async function shelf(viewer: Viewer) {
             .from(schema.copies)
             .leftJoin(schema.titles, eq(schema.titles.id, schema.copies.titleId))
             .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.copies.titleId), eq(schema.entries.userId, viewer.id)))
-            .where(eq(schema.copies.householdId, viewer.householdId))
+            // What is in a box stands on the shelf; the box itself would only be there twice.
+            .where(and(eq(schema.copies.householdId, viewer.householdId), sql`not exists (select 1 from copies inside where inside.box_set_id = ${schema.copies.id})`))
             .orderBy(sql`coalesce(${schema.titles.name}, ${schema.copies.label})`),
         photoIds(viewer),
         db.select({ services: sql<number>`count(*)::int` }).from(schema.householdServices).where(eq(schema.householdServices.householdId, viewer.householdId)),
@@ -543,6 +589,21 @@ export async function getCopy(viewer: Viewer, copyId: string) {
         .where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, viewer.householdId)))
         .limit(1);
     return copy ? { ...copy, photoIds: (await photoIds(viewer, eq(schema.copies.id, copy.id))).get(copy.id) ?? [] } : null;
+}
+
+/** The box a copy came in, and what is in the box when the copy is one. */
+export async function boxOf(viewer: Viewer, copy: { id: string; boxSetId: string | null }) {
+    const c = schema.copies;
+    const [[box], inside] = await Promise.all([
+        copy.boxSetId ? db.select({ id: c.id, label: c.label }).from(c).where(and(eq(c.id, copy.boxSetId), eq(c.householdId, viewer.householdId))).limit(1) : [],
+        db
+            .select({ id: c.id, titleId: schema.titles.id, name: schema.titles.name })
+            .from(c)
+            .innerJoin(schema.titles, eq(schema.titles.id, c.titleId))
+            .where(and(eq(c.boxSetId, copy.id), eq(c.householdId, viewer.householdId)))
+            .orderBy(schema.titles.year, schema.titles.name),
+    ]);
+    return { box: box ?? null, inside };
 }
 
 /** What to call a copy after it is gone: "the PS5 disc of Hades". */

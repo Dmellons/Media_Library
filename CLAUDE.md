@@ -235,6 +235,40 @@ Done:
   Screen. Only browser makers' addresses may be called: keep `isPushAddress` in front of
   anything a browser sends. Encryption checked against a local stand-in, not a real phone.
 
+- The scan screen: Quick scan adds what is certain (one plain match, a format, not owned)
+  and keeps the rest "To check". A box set is a copy with no title and a label, and each
+  title in it is a copy with `box_set_id`; the box itself is left off the shelf, and
+  `filmsInBox` fills it in from TMDB's collections. A shelf's spines are read from a photo at
+  `/shelf/photo` (`lib/shelf-photo.ts`), checked in a list, and the photo is not kept. Needs
+  migration `0012_things_and_box_sets`: run `npm run db:migrate` before restarting on this code.
+- Details of a copy (price, condition, who has it, photos) are at `/shelf/copy/[copyId]`, and
+  the Shelf lists what is lent out.
+- Things that are not titles (`/things`, `things` table, `lib/things.ts`): guitars first, but
+  the category is free text. The AI server reads make, model and serial number from a photo
+  and the person checks them. `/things/print` and `/api/things/csv` are for insurance. A photo
+  belongs to a copy or a thing, never both.
+- `npm run cover:check -- --shelf photo.jpg` and `-- --thing photo.jpg` show what the real model
+  reads. Both prompts have only met the stand-in.
+- In a query on one table Drizzle writes columns without the table's name, so a raw subquery
+  that points back at the outer table must name it by hand (`photoIds` in `lib/things.ts`).
+
+- Board games from BoardGameGeek at `/shelf/import/board-games` (`lib/bgg-import.ts`): the games
+  somebody marked as owned there and their plays, a page at a time. `plays.bgg_play_id` keeps a play
+  from coming in twice, and a play already here for the same game and day counts as the same one.
+  Needs migration `0013_bgg_import_and_rulebooks`: run `npm run db:migrate` before restarting on this code.
+- Rules (`lib/rules.ts`, `lib/rulebooks.ts`, `components/rulebook.tsx`): the browser reads the words
+  out of the PDF (`pdfjs-dist`, run `npm ci`) and only those are stored. The model must quote the page, and a quote that
+  is not on a page is dropped. A long book is cut to its likeliest pages first.
+- "Where were we?" (`lib/recap.ts`): the model gets only descriptions of episodes the person has
+  watched, never the show's name, so that it cannot give anything away. Keep it so.
+- "Both of us" on Tonight adds films and shows from one person's queue that suit everybody
+  (`picksForAll` in `lib/queries.ts`, `suitEveryone` in `lib/taste.ts`), saying whose queue.
+- Jarvis can queue a title and mark one watched with `POST /api/write/watchlist` (`lib/write-api.ts`,
+  `lib/write-request.ts`, `docs/read-api.md`), for the default user only. Off until `WRITE_API_TOKEN`
+  is in `.env`; it must differ from `READ_API_TOKEN`. It never removes anything or moves a show back.
+- The site's buttons and Jarvis share `lib/entries.ts` for changes of status and progress.
+- Search by meaning was planned but not built: the AI server gives no embeddings (501) and web1's Postgres has no pgvector.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

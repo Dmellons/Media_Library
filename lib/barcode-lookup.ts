@@ -9,14 +9,15 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { bggConfigured, searchBoardGames } from "./bgg";
-import { boardGameQueries, isIsbn, kindOfFormat, readConsole, readProduct, splitBarcode, type Format, type KindHint } from "./barcode";
+import { boardGameQueries, boxSeries, isIsbn, kindOfFormat, readConsole, readProduct, splitBarcode, type Format, type KindHint } from "./barcode";
+import { plainWords } from "./find";
 import { searchGames } from "./igdb";
 import { copyLabel, platformFor, type Kind, type Source } from "./labels";
 import { issuesByBarcode, metronConfigured, searchIssues } from "./metron";
 import type { Issue } from "./metron-parse";
 import { bookByIsbn, searchBooks } from "./openlibrary";
 import type { Book } from "./openlibrary-parse";
-import { searchTmdb } from "./tmdb";
+import { filmsOfCollection, searchTmdb } from "./tmdb";
 
 /** UPCitemdb's free tier: no key, 100 lookups a day. UPCITEMDB_BASE_URL exists for tests. */
 const UPC_BASE = process.env.UPCITEMDB_BASE_URL || "https://api.upcitemdb.com";
@@ -101,6 +102,7 @@ export type Candidates = { candidates: Candidate[]; failed: boolean };
 type Found = Omit<Candidate, "titleId">;
 
 const MOST = 6;
+const MOST_IN_BOX = 30;
 
 const fromBook = (b: Book): Found => ({ kind: b.kind, source: "openlibrary", sourceId: b.sourceId, name: b.name, year: b.year, posterUrl: b.posterUrl, by: b.details.authors?.[0] });
 const fromIssue = (i: Issue): Found => ({ kind: "comic", source: "metron", sourceId: i.sourceId, name: i.name, year: i.year, posterUrl: i.posterUrl, by: i.seriesYear ? `series from ${i.seriesYear}` : undefined });
@@ -117,8 +119,8 @@ async function comics(query: string): Promise<Found[]> {
 }
 
 /** Marks the results that are already in the app. */
-async function withTitles(results: Found[]): Promise<Candidate[]> {
-    const found = results.slice(0, MOST);
+async function withTitles(results: Found[], most = MOST): Promise<Candidate[]> {
+    const found = results.slice(0, most);
     if (found.length === 0) return [];
     const known = await db
         .select({ id: schema.titles.id, kind: schema.titles.kind, source: schema.titles.source, sourceId: schema.titles.sourceId })
@@ -158,6 +160,13 @@ export async function candidatesFor(query: string, kind: KindHint): Promise<Cand
     return { candidates: await withTitles(found), failed: false };
 }
 
+/** True when the first result, and no other, is called exactly what was looked for. */
+const onlyNamed = (candidates: Candidate[], query: string) => {
+    const wanted = plainWords(query).join(" ");
+    const named = candidates.filter((c) => plainWords(c.name).join(" ") === wanted);
+    return named.length === 1 && named[0] === candidates[0];
+};
+
 type CodeMatch = { found: Found[]; name: string; kind: KindHint; format: Format | null };
 
 /**
@@ -194,6 +203,13 @@ async function seriesByCode(code: string): Promise<CodeMatch | null> {
     }
 }
 
+/** The films in a box, by the name on it. Null when no series of films has that name. */
+export async function filmsInBox(query: string): Promise<{ name: string; films: Candidate[] } | null> {
+    const box = await filmsOfCollection(boxSeries(query));
+    if (!box || box.films.length < 2) return null;
+    return { name: box.name, films: await withTitles(box.films.map(({ kind, sourceId, name, year, posterUrl }) => ({ kind, source: "tmdb" as const, sourceId, name, year, posterUrl })), MOST_IN_BOX) };
+}
+
 /** The same candidates, each with the copies of it the household already has. */
 export async function withOwned(householdId: string, candidates: Candidate[]): Promise<Candidate[]> {
     const ids = candidates.flatMap((c) => c.titleId ?? []);
@@ -202,7 +218,7 @@ export async function withOwned(householdId: string, candidates: Candidate[]): P
         .select({ titleId: schema.copies.titleId, format: schema.copies.format, platform: schema.copies.platform })
         .from(schema.copies)
         .where(and(eq(schema.copies.householdId, householdId), inArray(schema.copies.titleId, ids)));
-    return candidates.map((c) => ({ ...c, owned: copies.filter((copy) => copy.titleId === c.titleId).map(copyLabel) }));
+    return candidates.map((c) => ({ ...c, owned: [...new Set(copies.filter((copy) => copy.titleId === c.titleId).map(copyLabel))] }));
 }
 
 export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code: string): Promise<ScanResult> {
@@ -283,7 +299,7 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
         query: read.query || (match?.name ?? ""),
         confirmed,
         candidates: search.candidates,
-        clear: search.candidates.length === 1,
+        clear: search.candidates.length === 1 || onlyNamed(search.candidates, read.query),
         searchFailed: search.failed || direct === "failed",
         comic: kind !== "comic" || confirmed.length || isIsbn(code) ? null : !metronConfigured() ? "needs_metron" : bare ? "needs_digits" : null,
         alreadyOwned: owned.map(copyLabel),

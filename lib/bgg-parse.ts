@@ -43,7 +43,7 @@ type RawItem = {
     statistics?: { ratings?: { usersrated?: Attr; average?: Attr; averageweight?: Attr; ranks?: { rank?: { name?: string; value?: string }[] } } };
 };
 
-const LISTS = new Set(["item", "name", "link", "poll", "results", "result", "rank"]);
+const LISTS = new Set(["item", "name", "link", "poll", "results", "result", "rank", "play", "player"]);
 const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: "",
@@ -161,6 +161,77 @@ export function parseSearch(xml: string): BoardGameHit[] {
             .filter((n) => item.id && n.value)
             .map((n) => ({ sourceId: item.id!, name: n.value!, primary: n.type === "primary", year: number(item.yearpublished?.value) ?? null })),
     );
+}
+
+// ---------------------------------------------------------------------------
+// Someone's own collection and plays
+// ---------------------------------------------------------------------------
+
+/** BoardGameGeek has nobody by that name. */
+export class NoSuchPlayerError extends Error {}
+
+export type CollectionGame = { sourceId: string; name: string; year: number | null; posterUrl: string | null };
+
+/** The games somebody says they own, by name, each once however many copies are listed. */
+export function parseCollection(xml: string): CollectionGame[] {
+    const doc = parser.parse(xml);
+    const said = doc?.errors?.error?.message;
+    if (said !== undefined) {
+        if (/username/i.test(String(said))) throw new NoSuchPlayerError(String(said));
+        throw new Error(`BoardGameGeek could not give the collection: ${said}`);
+    }
+    if (doc?.items === undefined) throw new Error("BoardGameGeek sent something that is not a collection");
+    type Listed = { objectid?: string; name?: ({ "#text"?: string } | string)[]; yearpublished?: string; thumbnail?: string; status?: { own?: string } };
+    const games = new Map<string, CollectionGame>();
+    for (const item of (doc.items.item ?? []) as Listed[]) {
+        const first = item.name?.[0];
+        const name = typeof first === "string" ? first : first?.["#text"];
+        if (!item.objectid || !name || item.status?.own === "0" || games.has(item.objectid)) continue;
+        games.set(item.objectid, { sourceId: item.objectid, name: String(name), year: number(item.yearpublished) ?? null, posterUrl: https(item.thumbnail) ?? null });
+    }
+    return [...games.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export type PlayedGame = {
+    id: string;
+    sourceId: string;
+    /** YYYY-MM-DD. */
+    date: string;
+    /** BoardGameGeek counts several games on one evening as one play with a quantity. */
+    times: number;
+    minutes: number | null;
+    notes: string | null;
+    players: { username: string | null; name: string; won: boolean }[];
+};
+
+/** One page of somebody's plays, newest first, and how many there are in all. One without a day is left out. */
+export function parsePlays(xml: string): { total: number; plays: PlayedGame[] } {
+    const root = parser.parse(xml)?.plays;
+    if (root === undefined) throw new Error("BoardGameGeek sent something that is not a list of plays");
+    type Raw = {
+        id?: string; date?: string; quantity?: string; length?: string; comments?: string;
+        item?: { objectid?: string }[];
+        players?: { player?: { username?: string; name?: string; win?: string }[] };
+    };
+    const plays = ((root.play ?? []) as Raw[]).flatMap((p): PlayedGame[] => {
+        const sourceId = p.item?.[0]?.objectid;
+        if (!p.id || !sourceId || !/^[12]\d{3}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(p.date ?? "")) return [];
+        const minutes = positive(p.length);
+        return [{
+            id: p.id,
+            sourceId,
+            date: p.date!,
+            times: Math.min(20, Math.max(1, Math.floor(number(p.quantity) ?? 1))),
+            minutes: minutes && minutes <= 2880 ? Math.round(minutes) : null,
+            notes: (typeof p.comments === "string" && plainText(p.comments).slice(0, 500)) || null,
+            players: (p.players?.player ?? []).flatMap((who) => {
+                const username = who.username?.trim() || null;
+                const name = who.name?.trim() || username;
+                return name ? [{ username, name, won: who.win === "1" }] : [];
+            }),
+        }];
+    });
+    return { total: number(root.total) ?? 0, plays };
 }
 
 const words = (text: string) =>

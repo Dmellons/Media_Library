@@ -22,6 +22,8 @@ export type Pick = {
   color: string;
   where: string | null;
   length: string | null;
+  /** Whose queue it is from, when it is not in everybody's. */
+  queuedBy?: string;
 };
 export type PickGroup = { slot: Slot; name: string; picks: Pick[] };
 
@@ -74,7 +76,7 @@ export function TonightPicks({ groups, first, children }: { groups: PickGroup[];
           <h2 aria-live="polite" className="text-[38px] leading-[1.02] font-black tracking-[-0.035em] break-words md:text-[clamp(3.25rem,7vw,6.5rem)] md:leading-[0.94] md:tracking-[-0.05em]">
             <Link href={`/title/${pick.id}`}>{pick.name}</Link>
           </h2>
-          <p className="mt-2 text-[17px] text-muted md:mt-4 md:text-xl">{[pick.where, pick.length ?? pick.kind].filter(Boolean).join(" · ")}</p>
+          <p className="mt-2 text-[17px] text-muted md:mt-4 md:text-xl">{[pick.where, pick.length ?? pick.kind, pick.queuedBy].filter(Boolean).join(" · ")}</p>
           <div className="mt-4 flex gap-2.5 md:mt-6">
             {/* Moving on first keeps the place in the list once this one has left it. */}
             <form action={setStatus} onSubmit={() => setTimeout(() => setChosen(next.id), 0)} className="flex-1 md:flex-none">
@@ -112,7 +114,7 @@ export function TonightPicks({ groups, first, children }: { groups: PickGroup[];
                     <button type="button" aria-pressed={p.id === pick.id} onClick={() => choose(p.id)} className="flex w-full items-center gap-3.5 py-2.5 text-left">
                       <span className="min-w-0 flex-1">
                         <span className={`line-clamp-2 text-xl leading-tight font-extrabold tracking-tight ${p.id === pick.id ? "text-accent" : ""}`}>{p.name}</span>
-                        <span className="mt-0.5 block text-[15px] text-muted">{[p.where, p.length].filter(Boolean).join(" · ")}</span>
+                        <span className="mt-0.5 block text-[15px] text-muted">{[p.where, p.length, p.queuedBy].filter(Boolean).join(" · ")}</span>
                       </span>
                       <Poster name={p.name} url={p.posterUrl} square={p.square} sizes="44px" className="w-11" />
                     </button>

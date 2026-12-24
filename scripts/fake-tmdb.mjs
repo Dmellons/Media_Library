@@ -55,6 +55,13 @@ const COVERS = [
     { title: "The Glass Orchard", type: "book", format: "Paperback", year: 1998, edition: "", author: "Nora Example", number: "" },
     { title: "Starfall", type: "comic", format: "Single issue", year: 2012, edition: "", author: "", number: "3" },
 ];
+/** What it "reads" on any photo of a shelf. */
+const SPINES = [
+    { title: "The Matrix", type: "movie", format: "Blu-ray", platform: "", author: "", number: "" },
+    { title: "Dune: Part Two", type: "movie", format: "", platform: "", author: "", number: "" },
+    { title: "The Glass Orchard", type: "book", format: "Hardcover", platform: "", author: "Nora Example", number: "" },
+    { title: "No Such Film", type: "movie", format: "DVD", platform: "", author: "", number: "" },
+];
 let cover = 0;
 
 const people = (n) => Array.from({ length: n }, (_, i) => ({ name: `Actor Number${i + 1}`, order: i, profile_path: i % 4 === 3 ? null : `/face${i}.jpg` }));
@@ -152,6 +159,7 @@ const BOARD_GAMES = [
     [174430, "Gloomhaven", 2017, [1, 4], [3], [60, 120], 3.9, 65000], [900, "Wingspan Fan Edition", 2021, [2, 2], [], [0, 0], 0, 3], [901, "Pandemic: The Busy Down Edition", 2020, [2, 4], [], [30, 30], 1.5, 12],
 ];
 let busy = false;
+let collecting = false;
 const escape = (text) => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 function bggThing([id, name, year, players, best, minutes, weight, votes, expands]) {
     const counts = Array.from({ length: players[1] }, (_, i) => i + 1);
@@ -216,6 +224,21 @@ createServer(async (req, res) => {
             const ids = url.searchParams.get("id").split(",");
             return ids.length > 20 ? res.writeHead(400).end() : xml(BOARD_GAMES.filter(([id]) => ids.includes(String(id))).map(bggThing));
         }
+        // Somebody's own list: anyone but "nobody". The first request for it says "ask again".
+        if (url.pathname === "/bgg/collection") {
+            if (url.searchParams.get("username") === "nobody") return res.writeHead(200).end(`<?xml version="1.0"?><errors><error><message>Invalid username specified</message></error></errors>`);
+            if ((collecting = !collecting)) return res.writeHead(202).end("<message>Your request for this collection has been accepted</message>");
+            return xml(BOARD_GAMES.slice(0, 6).map(([id, name, year]) => `<item objecttype="thing" objectid="${id}" subtype="boardgame" collid="${id}1"><name sortindex="1">${escape(name)}</name><yearpublished>${year}</yearpublished><status own="1" prevowned="0" /><numplays>1</numplays></item>`));
+        }
+        if (url.pathname === "/bgg/plays") {
+            const page = Number(url.searchParams.get("page"));
+            const plays = Array.from({ length: 130 }, (_, i) => {
+                const [id, name] = BOARD_GAMES[i % 5];
+                const date = new Date(Date.UTC(2026, 10, 30) - i * 86400000).toISOString().slice(0, 10);
+                return `<play id="${7000 + i}" date="${date}" quantity="1" length="${i % 2 ? 0 : 60}" incomplete="0" nowinstats="0" location=""><item name="${escape(name)}" objecttype="thing" objectid="${id}"/><players><player username="${url.searchParams.get("username")}" userid="1" name="Me" win="${i % 2}"/><player username="" userid="0" name="Sam" win="${1 - (i % 2)}"/><player username="" userid="0" name="Robin" win="0"/></players></play>`;
+            });
+            return res.writeHead(200, { "content-type": "text/xml" }).end(`<?xml version="1.0" encoding="utf-8"?><plays username="x" userid="1" total="130" page="${page}">${plays.slice((page - 1) * 100, page * 100).join("")}</plays>`);
+        }
         const words = url.searchParams.get("query").toLowerCase().split(" ");
         if (words.includes("down")) return res.writeHead(503).end();
         if (words.includes("busy") && (busy = !busy)) return res.writeHead(202).end("<message>Your request has been accepted</message>");
@@ -251,6 +274,13 @@ createServer(async (req, res) => {
         const [system, user] = messages;
         if (Array.isArray(user.content)) {
             const jpeg = Buffer.from(user.content.find((p) => p.type === "image_url").image_url.url.split(",")[1], "base64");
+            const kind = response_format?.json_schema?.name;
+            if (kind === "shelf" || kind === "thing") {
+                console.log(`--- ${kind}: ${jpeg.length} bytes`);
+                await new Promise((done) => setTimeout(done, 800));
+                const content = kind === "shelf" ? { items: SPINES } : { category: "Guitar", make: "Example", model: "Standard", serial: "EX 0012345", year: null };
+                return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
+            }
             const answer = COVERS[process.env.COVER ?? cover++ % COVERS.length];
             console.log(`--- cover: ${jpeg.length} bytes, answered ${JSON.stringify(answer)}`);
             await new Promise((done) => setTimeout(done, 1500));
@@ -297,6 +327,23 @@ createServer(async (req, res) => {
             const n = [...user.content].reduce((sum, c) => sum + c.charCodeAt(0), 0);
             return reply({ moods: [...new Set([moods[n % 5], moods[(n >> 3) % 5]])], attention: ["easy", "normal", "full"][n % 3] });
         }
+        // The rules: quotes the first sentence with the question's last word in it.
+        if (format === "rules_answer") {
+            const [book, question] = user.content.split("=== End of the pages ===");
+            const word = question.match(/([a-z]+)\W*$/i)[1].toLowerCase();
+            const pages = book.split(/=== Page \d+ ===/).slice(1);
+            console.log(`--- rules: ${pages.length} pages, ${book.length} characters, looking for "${word}"`);
+            await new Promise((done) => setTimeout(done, 600));
+            const at = pages.findIndex((p) => p.toLowerCase().includes(word));
+            if (at < 0) return reply({ found: false, quotes: [], answer: "These pages say nothing about that." });
+            const words = pages[at].split(/(?<=\.)\s+/).find((s) => s.toLowerCase().includes(word)).trim();
+            return reply({ found: true, quotes: [{ page: at + 1, words }, { page: 1, words: "A sentence that is in no rulebook." }], answer: "Yes, says the stand-in." });
+        }
+        if (format === "recap") {
+            console.log(`--- recap of:\n${user.content}`);
+            await new Promise((done) => setTimeout(done, 600));
+            return reply({ recap: `The stand-in read ${user.content.split("\n").length} descriptions. Things are moving.`, last: "The last one ended on a door closing." });
+        }
         console.log(`--- asked: ${user.content}\n${system.content}`);
         if (/break/i.test(user.content)) return res.writeHead(500).end();
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: AI_ANSWER } }] }));
@@ -322,6 +369,11 @@ createServer(async (req, res) => {
                 .filter(([, t]) => (t.title ?? t.name).toLowerCase().includes(q))
                 .map(([key, t]) => ({ id: Number(key.split("/")[1]), media_type: key.split("/")[0], title: t.title, name: t.name, release_date: t.release_date, first_air_date: t.first_air_date, poster_path: null, overview: "A stand-in overview." })),
         });
+    }
+    if (path === "search/collection") return send({ results: /matrix/i.test(url.searchParams.get("query") ?? "") ? [{ id: 2344, name: "The Matrix Collection" }] : [] });
+    if (path === "collection/2344") {
+        const films = Object.entries(TITLES).filter(([key, t]) => key.startsWith("movie/") && /matrix/i.test(t.title));
+        return send({ id: 2344, name: "The Matrix Collection", parts: films.map(([key, t]) => ({ id: Number(key.split("/")[1]), media_type: "movie", title: t.title, release_date: t.release_date, poster_path: null })) });
     }
     const similar = path.match(/^((?:movie|tv)\/\d+)\/recommendations$/);
     if (similar) return send({ results: recommendations(similar[1]) });

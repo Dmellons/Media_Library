@@ -4,7 +4,7 @@
 // the answers kept. So requests go one at a time, answers are remembered for
 // an hour, and a saved game is read again only once a week (lib/catalog.ts).
 import "server-only";
-import { nearestHits, parseSearch, parseThings, rankGames, type BoardGame } from "./bgg-parse";
+import { nearestHits, parseCollection, parsePlays, parseSearch, parseThings, rankGames, type BoardGame, type CollectionGame, type PlayedGame } from "./bgg-parse";
 import { politely, wait } from "./polite";
 
 // The address must have no "www": BoardGameGeek refuses the token there.
@@ -20,10 +20,15 @@ const SPACING_MS = 1000;
 /** 202 means "queued, ask again"; the others mean it is busy. */
 const TRY_AGAIN = new Set([202, 429, 500, 502, 503]);
 const WAITS_MS = [2000, 4000];
+/** A collection is put together when it is asked for, which takes longer. In all, less than nginx's minute. */
+const COLLECTION_WAITS_MS = [3000, 5000, 8000, 10_000];
+
+/** BoardGameGeek is still putting the answer together. */
+export class NotReadyError extends Error {}
 
 const { inLine, remember } = politely(SPACING_MS);
 
-function bgg(path: string, params: Record<string, string>): Promise<string> {
+function bgg(path: string, params: Record<string, string>, waits = WAITS_MS): Promise<string> {
     return inLine(async () => {
         const token = process.env.BGG_API_TOKEN;
         if (!token) throw new Error("BGG_API_TOKEN is not set");
@@ -36,8 +41,9 @@ function bgg(path: string, params: Record<string, string>): Promise<string> {
             if (res.status === 200) return res.text();
             await res.body?.cancel();
             if (res.status === 401 || res.status === 403) throw new Error(`BoardGameGeek refused BGG_API_TOKEN (${res.status})`);
-            if (!TRY_AGAIN.has(res.status) || attempt >= WAITS_MS.length) throw new Error(`BoardGameGeek ${res.status} for ${path}`);
-            await wait(WAITS_MS[attempt]);
+            if (res.status === 202 && attempt >= waits.length) throw new NotReadyError(`BoardGameGeek is still preparing ${path}`);
+            if (!TRY_AGAIN.has(res.status) || attempt >= waits.length) throw new Error(`BoardGameGeek ${res.status} for ${path}`);
+            await wait(waits[attempt]);
         }
     });
 }
@@ -66,3 +72,12 @@ export function searchBoardGames(query: string): Promise<BoardGame[]> {
         return rankGames(q, await boardGamesByIds(nearestHits(q, hits, BGG_BATCH)));
     });
 }
+
+/** What somebody has marked as owned on BoardGameGeek, expansions included. */
+export const collectionOf = async (username: string): Promise<CollectionGame[]> => parseCollection(await bgg("collection", { username, own: "1" }, COLLECTION_WAITS_MS));
+
+/** How many plays BoardGameGeek gives in one read. */
+export const PLAYS_PAGE = 100;
+
+/** One page of somebody's plays, from page 1, newest first. */
+export const playsBy = async (username: string, page: number): Promise<{ total: number; plays: PlayedGame[] }> => parsePlays(await bgg("plays", { username, subtype: "boardgame", page: String(page) }));

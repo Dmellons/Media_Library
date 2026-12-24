@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chooseSeeds, genreTaste, keyOf, matchPick, parseAiAnswer, pickMixed, rankSimilar, reasonFor, weightOf, type Seed, type Similar, type TasteTitle } from "./taste";
+import { chooseSeeds, genreTaste, keyOf, matchPick, parseAiAnswer, pickMixed, rankSimilar, reasonFor, weightOf, type Seed, type Similar, type TasteTitle, suitEveryone } from "./taste";
 
 const liked = (name: string, more: Partial<TasteTitle> = {}): TasteTitle => ({ kind: "movie", source: "tmdb", sourceId: name, name, genres: [], ...more });
 const similar = (name: string, more: Partial<Similar> = {}): Similar => ({ kind: "movie", source: "tmdb", sourceId: name, name, releaseDate: "2020-01-01", genres: [], score: null, votes: 0, ...more });
@@ -99,4 +99,12 @@ test("a named title is matched by kind, name and year, and an invented one is no
     assert.equal(pick("Shogun", "tv", 1980)?.year, 2024);
     assert.equal(pick("Dune", "tv", 2021), null);
     assert.equal(pick("Dune Returns", "movie", null), null);
+});
+
+test("a title for everyone goes by who would like it least", () => {
+    const film = (name: string, ...genres: string[]) => ({ kind: "movie" as const, name, genres });
+    const one = new Map([["screen:Horror", 1], ["screen:Comedy", 0.5]]);
+    const other = new Map([["screen:Horror", -1], ["screen:Comedy", 0.6], ["screen:Drama", 1]]);
+    const order = suitEveryone([film("Scary", "Horror"), film("Sad", "Drama"), film("Funny", "Comedy"), film("Unknown")], [one, other]);
+    assert.deepEqual(order.map((t) => t.name), ["Funny", "Sad", "Unknown"]);
 });

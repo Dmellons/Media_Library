@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { matchCopy, removeCopy } from "@/app/actions";
 import { PoweredByBgg } from "@/components/bgg";
@@ -33,6 +34,9 @@ export default async function MatchCopy({ params, searchParams }: PageProps<"/sh
           <CopyPhotos ids={copy.photoIds} of={copy.label ?? "this copy"} className="h-40 w-28" />
         </div>
       )}
+      <Link href={`/shelf/copy/${copy.id}`} className="inline-flex min-h-11 items-center self-start text-muted underline">
+        Its details, photos and who has it
+      </Link>
       <form role="search" className="flex gap-2">
         <input key={q} type="search" name="q" defaultValue={q} aria-label="Search for the title" enterKeyHint="search" className={FIELD} />
         <button className={`${BUTTON_PRIMARY} shrink-0`}>Search</button>

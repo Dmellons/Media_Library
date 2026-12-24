@@ -11,6 +11,7 @@
 import { sql } from "drizzle-orm";
 import {
     boolean,
+    check,
     customType,
     date,
     index,
@@ -119,6 +120,8 @@ export const users = pgTable(
         role: userRole("role").notNull().default("member"),
         canRequestPlex: boolean("can_request_plex").notNull().default(false),
         steamId: text("steam_id"),
+        /** Their name on BoardGameGeek, for bringing their games and plays in. */
+        bggUsername: text("bgg_username"),
         /** The account on the Plex server this person watches with. An admin says which. */
         plexAccountId: text("plex_account_id"),
         /** What Plex saw up to here is in the person's library already, or was from before they were linked. */
@@ -442,11 +445,14 @@ export const copies = pgTable(
         condition: copyCondition("condition"),
         discCount: integer("disc_count"),
         barcode: text("barcode"),
-        /** The copy for the box this one came in, so one purchase can hold several films. */
+        /** The copy for the box this one came in, so one purchase can hold several films. The box itself is a copy with no title. */
         boxSetId: uuid("box_set_id"),
         purchaseDate: date("purchase_date"),
         purchasePrice: numeric("purchase_price", { precision: 8, scale: 2 }),
         purchaseLocation: text("purchase_location"),
+        /** Who has it at the moment, when that is not the household. */
+        lentTo: text("lent_to"),
+        lentAt: date("lent_at"),
         notes: text("notes"),
         addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
         addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
@@ -455,10 +461,40 @@ export const copies = pgTable(
         index("copies_household_idx").on(t.householdId),
         index("copies_title_idx").on(t.titleId),
         index("copies_barcode_idx").on(t.barcode),
+        index("copies_box_set_idx").on(t.boxSetId),
     ],
 );
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
+
+/** Something the household owns that is not a title to watch, play or read: a guitar, an amplifier, a camera. */
+export const things = pgTable(
+    "things",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        /** What sort of thing it is, in the household's own words. Things are listed under it. */
+        category: text("category").notNull(),
+        name: text("name").notNull(),
+        make: text("make"),
+        model: text("model"),
+        serial: text("serial"),
+        year: integer("year"),
+        condition: copyCondition("condition"),
+        purchaseDate: date("purchase_date"),
+        purchasePrice: numeric("purchase_price", { precision: 10, scale: 2 }),
+        purchaseLocation: text("purchase_location"),
+        /** What it would cost to replace. */
+        value: numeric("value", { precision: 10, scale: 2 }),
+        lentTo: text("lent_to"),
+        lentAt: date("lent_at"),
+        notes: text("notes"),
+        addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+        addedAt: timestamp("added_at", { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: updatedAt(),
+    },
+    (t) => [index("things_household_idx").on(t.householdId)],
+);
 
 /**
  * The household's own photos of its things, such as the cover photographed to
@@ -472,12 +508,14 @@ export const photos = pgTable(
     {
         id: id(),
         householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
-        copyId: uuid("copy_id").notNull().references(() => copies.id, { onDelete: "cascade" }),
+        /** A photo is of a copy or of a thing. */
+        copyId: uuid("copy_id").references(() => copies.id, { onDelete: "cascade" }),
+        thingId: uuid("thing_id").references(() => things.id, { onDelete: "cascade" }),
         jpeg: bytea("jpeg").notNull(),
         takenBy: uuid("taken_by").references(() => users.id, { onDelete: "set null" }),
         createdAt: createdAt(),
     },
-    (t) => [index("photos_household_idx").on(t.householdId), index("photos_copy_idx").on(t.copyId)],
+    (t) => [index("photos_household_idx").on(t.householdId), index("photos_copy_idx").on(t.copyId), index("photos_thing_idx").on(t.thingId), check("photos_of_one", sql`num_nonnulls(${t.copyId}, ${t.thingId}) = 1`)],
 );
 
 /** A deleted row as Postgres writes it in JSON, and the table it came from. */
@@ -531,8 +569,26 @@ export const plays = pgTable(
         players: jsonb("players").$type<PlayParticipant[]>().notNull().default([]),
         notes: text("notes"),
         loggedBy: uuid("logged_by").references(() => users.id, { onDelete: "set null" }),
+        /** The play's id on BoardGameGeek when it was brought in from there, so that it comes in once. */
+        bggPlayId: text("bgg_play_id"),
     },
-    (t) => [index("plays_household_title_idx").on(t.householdId, t.titleId)],
+    (t) => [index("plays_household_title_idx").on(t.householdId, t.titleId), uniqueIndex("plays_bgg_unique").on(t.householdId, t.bggPlayId)],
+);
+
+/** The words of a game's rulebook, page by page, to answer questions from. The PDF itself is not kept. */
+export const rulebooks = pgTable(
+    "rulebooks",
+    {
+        id: id(),
+        householdId: uuid("household_id").notNull().references(() => households.id, { onDelete: "cascade" }),
+        titleId: uuid("title_id").notNull().references(() => titles.id),
+        name: text("name").notNull(),
+        /** One text for each page of the PDF, in order. A page of pictures is an empty text. */
+        pages: jsonb("pages").$type<string[]>().notNull(),
+        addedBy: uuid("added_by").references(() => users.id, { onDelete: "set null" }),
+        createdAt: createdAt(),
+    },
+    (t) => [index("rulebooks_household_title_idx").on(t.householdId, t.titleId)],
 );
 
 // ---------------------------------------------------------------------------

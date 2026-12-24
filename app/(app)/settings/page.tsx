@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import Link from "next/link";
-import { loadServiceList, saveHousehold, setService } from "@/app/actions";
+import { loadServiceList, saveHousehold, setService, stopPlexWatching } from "@/app/actions";
+import { AlertSwitch } from "@/components/alerts";
 import { ServiceLogo } from "@/components/service-logo";
 import { Submit } from "@/components/submit";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, PageTitle, SectionTitle } from "@/components/ui";
 import { aiConfigured, aiStatus } from "@/lib/ai";
+import { alertsConfigured } from "@/lib/alerts";
 import { requireUser } from "@/lib/auth";
 import { ensureGameSubscriptions } from "@/lib/catalog";
 import { agoLabel } from "@/lib/labels";
@@ -136,6 +138,27 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           ))}
         </ul>
       </section>
+
+      {alertsConfigured() && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>Alerts</SectionTitle>
+          <p className="text-muted">
+            A message on your phone when a new episode of a show you are up to date with airs, when something in your queue reaches your services, or when something you asked for is on
+            Plex. At most a few a day, never at night.
+          </p>
+          <AlertSwitch publicKey={process.env.VAPID_PUBLIC_KEY!} />
+        </section>
+      )}
+
+      {user.fromPlex && household.hasPlex && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>What you watch on Plex</SectionTitle>
+          <p className="text-muted">Each morning, what you watched on Plex is marked as watched in your library.</p>
+          <form action={stopPlexWatching}>
+            <Submit className={BUTTON_QUIET}>Stop doing this</Submit>
+          </form>
+        </section>
+      )}
 
       {user.role === "admin" && (
         <section className="flex flex-col gap-3">

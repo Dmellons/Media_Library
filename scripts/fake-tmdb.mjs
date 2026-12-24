@@ -272,6 +272,21 @@ createServer(async (req, res) => {
                 have: has(/own/i) ? "own" : "now", seen: "no", from_year: null, to_year: null, loved: false, name: "", together: has(/\bus\b/i), sort: has(/newest/i) ? "newest" : "fit",
             });
         }
+        // What happened: "finished X", "watched X" and "won at X", joined by "and".
+        if (format === "what_happened") {
+            await new Promise((done) => setTimeout(done, 500));
+            const events = user.content.split(/,? and (?=I |we )/i).flatMap((part) => {
+                const [, verb, title] = part.match(/(finished|watched|won at|gave up on) (.+?)(?: last night| against .*|, .*|\.)?$/i) ?? [];
+                if (!title) return [];
+                const played = /won/i.test(verb);
+                return [{
+                    title, kind: played ? "board_game" : null, outcome: /finished|won/i.test(verb) ? "finished" : /gave/i.test(verb) ? "stopped" : "some",
+                    season: null, episode: null, episodes: null, rating: Number(part.match(/(\d+) out of/)?.[1]) || null, date: null,
+                    players: played ? ["Alex", ...(part.match(/against (.+?)\.?$/i)?.[1].split(/,| and /) ?? [])] : [], winners: played ? ["Alex"] : [], minutes: null,
+                }];
+            });
+            return reply({ events });
+        }
         // Every other one on the list, last first, and a number that is not on it.
         if (format === "picks") {
             const numbers = [...user.content.matchAll(/^(\d+)\. /gm)].map((m) => Number(m[1])).filter((n) => n % 2);

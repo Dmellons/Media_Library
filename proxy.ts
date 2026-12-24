@@ -16,5 +16,5 @@ export function proxy(request: NextRequest) {
 
 export const config = {
     // Everything but the API and files, which are not pages.
-    matcher: "/((?!api/|_next/static/|_next/image|favicon.ico|icon.png|apple-icon.png|manifest.webmanifest|icons/|logos/).*)",
+    matcher: "/((?!api/|_next/static/|_next/image|favicon.ico|icon.png|apple-icon.png|manifest.webmanifest|sw.js|icons/|logos/).*)",
 };

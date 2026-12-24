@@ -217,6 +217,24 @@ Done:
   Raise `MOOD_VERSION` to label everything again. Needs migration `0010_moods`: run
   `npm run db:migrate` before restarting on this code.
 
+- What people watch on Plex (`lib/plex-watched.ts`, `plexWatches` in `lib/plex.ts`): an admin
+  links each person to a Plex account in Settings > Plex, and each sync moves their own
+  library forward from there, never back. The server owner's watched marks are certain;
+  for anyone else Plex gives only a play history, which may include a film stopped
+  part-way, so that film is only marked as started. `users.plex_watched_to` is how far
+  the last look got: linking starts it at now. Needs migration
+  `0011_plex_watched_and_alerts`: run `npm run db:migrate` before restarting on this code.
+  Tested against the stand-in only (`/become/watching` on `scripts/fake-plex.mjs`).
+- Say what happened (`/log`, `lib/happened.ts`, `lib/happened-match.ts`): the model reads the
+  sentence, the app finds the titles and works out the episode, and the person checks it
+  before `logTitle` or `logPlay` saves it. `npm run ask:check` covers its prompt too.
+- Alerts (`lib/alerts.ts`, `lib/alert-text.ts`, `public/sw.js`): sent between 9:00 and 21:00 by the
+  server's clock, from a timer in `instrumentation.ts`, once per thing (`alerts_sent`). Off
+  until `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` are in `.env` (`npm run alerts:keys`, once). Needs
+  `npm ci` for the `web-push` package. An iPhone offers them only once the app is on its Home
+  Screen. Only browser makers' addresses may be called: keep `isPushAddress` in front of
+  anything a browser sends. Encryption checked against a local stand-in, not a real phone.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

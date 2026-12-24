@@ -1,14 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { declineRequest, setHouseholdPlex, syncPlex } from "@/app/actions";
+import { addPlexPast, declineRequest, setHouseholdPlex, setPlexAccount, syncPlex } from "@/app/actions";
 import { Poster } from "@/components/poster";
 import { RefreshWhile } from "@/components/refresh-while";
 import { Submit } from "@/components/submit";
-import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Empty, PageTitle, SectionTitle } from "@/components/ui";
+import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, Empty, FIELD, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { KIND_LABELS, agoLabel } from "@/lib/labels";
-import { plexConfigured } from "@/lib/plex";
+import { plexAccounts, plexConfigured } from "@/lib/plex";
 import { plexOverview } from "@/lib/plex-sync";
 import { firstName } from "@/lib/queries";
 
@@ -20,12 +20,14 @@ export default async function PlexSettings() {
   const user = await requireUser();
   if (user.role !== "admin") notFound();
   const configured = plexConfigured();
-  const { lastGood, error, running, requests, households } = await plexOverview();
+  const { lastGood, error, running, requests, households, people } = await plexOverview();
+  const accounts = configured && people.length > 0 ? await plexAccounts().catch(() => null) : null;
   const changes = lastGood
     ? [
         lastGood.added && `${lastGood.added.toLocaleString("en-US")} added`,
         lastGood.removed && `${lastGood.removed.toLocaleString("en-US")} removed`,
         lastGood.requestsFulfilled && `${count(lastGood.requestsFulfilled, "request")} fulfilled`,
+        lastGood.watched && `${lastGood.watched.toLocaleString("en-US")} marked as watched`,
       ].filter(Boolean)
     : [];
 
@@ -136,6 +138,58 @@ export default async function PlexSettings() {
           ))}
         </ul>
       </section>
+
+      {people.length > 0 && configured && (
+        <section className="flex flex-col gap-3">
+          <SectionTitle>What people watch</SectionTitle>
+          <p className="text-muted">
+            Say which Plex account each person uses, and each sync brings what they watched into their own library: films are finished and shows move on. It never moves anybody back or
+            touches a rating.
+          </p>
+          {!accounts ? (
+            <p role="alert" className={`${CARD} px-4 py-3`}>
+              Plex did not list its accounts just now. Try again in a minute.
+            </p>
+          ) : (
+            <ul className="divide-y divide-line border-y border-line">
+              {people.map((p) => (
+                <li key={p.id} className="flex flex-col gap-2 py-4">
+                  <form action={setPlexAccount} className="flex flex-col gap-1">
+                    <input type="hidden" name="userId" value={p.id} />
+                    <label htmlFor={`account-${p.id}`} className="font-semibold">
+                      {p.name}
+                    </label>
+                    <div className="flex gap-2">
+                      <select key={p.plexAccountId} id={`account-${p.id}`} name="account" defaultValue={p.plexAccountId ?? ""} className={`${FIELD} min-w-0`}>
+                        <option value="">Not linked</option>
+                        {accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                        {p.plexAccountId && !accounts.some((a) => a.id === p.plexAccountId) && <option value={p.plexAccountId}>An account that is gone</option>}
+                      </select>
+                      <Submit className={`${BUTTON_QUIET} min-h-12 shrink-0`}>Save</Submit>
+                    </div>
+                  </form>
+                  {p.plexAccountId && (
+                    <form action={addPlexPast}>
+                      <input type="hidden" name="userId" value={p.id} />
+                      <Submit disabled={running} aria-label={`Also add what ${p.name} watched before being linked`} className="min-h-11 text-left text-sm text-muted underline">
+                        Also add everything watched before now
+                      </Submit>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="text-sm text-muted">
+            Two people who watch on the same account can both be linked to it. For anyone but the server&apos;s owner, Plex says only that a film was played, so it is marked as in progress
+            and Tonight asks whether it was finished.
+          </p>
+        </section>
+      )}
     </div>
   );
 }

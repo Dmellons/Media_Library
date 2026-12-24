@@ -9,8 +9,33 @@ import { BUTTON_PRIMARY, BUTTON_QUIET, FIELD } from "./ui";
 
 type Player = { key: string; userId?: string; guestName?: string; name: string; playing: boolean; won: boolean };
 
-export function PlayForm({ titleId, members, guests, today }: { titleId: string; members: { id: string; name: string }[]; guests: string[]; today: string }) {
-  const [players, setPlayers] = useState<Player[]>(() => members.map((m) => ({ key: m.id, userId: m.id, name: m.name, playing: true, won: false })));
+/** What is known about a play already. Without `players`, everyone at home was there. */
+export type PlayDraft = { players?: { userId?: string; guestName?: string; won: boolean }[]; date?: string; minutes?: number };
+
+function table(members: { id: string; name: string }[], draft: PlayDraft): Player[] {
+  const home = members.map((m) => {
+    const at = draft.players?.find((p) => p.userId === m.id);
+    return { key: m.id, userId: m.id, name: m.name, playing: !draft.players || Boolean(at), won: at?.won ?? false };
+  });
+  return [...home, ...(draft.players ?? []).flatMap(({ guestName, won }) => (guestName ? [{ key: `guest:${guestName.toLowerCase()}`, guestName, name: guestName, playing: true, won }] : []))];
+}
+
+export function PlayForm({
+  titleId,
+  members,
+  guests,
+  today,
+  draft = {},
+  save = logPlay,
+}: {
+  titleId: string;
+  members: { id: string; name: string }[];
+  guests: string[];
+  today: string;
+  draft?: PlayDraft;
+  save?: (form: FormData) => Promise<void>;
+}) {
+  const [players, setPlayers] = useState<Player[]>(() => table(members, draft));
   const [guest, setGuest] = useState("");
   const change = (key: string, patch: Partial<Player>) => setPlayers((all) => all.map((p) => (p.key === key ? { ...p, ...patch } : p)));
   const addGuest = (raw: string) => {
@@ -24,7 +49,7 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
   const recent = guests.filter((g) => !players.some((p) => p.key === `guest:${g.toLowerCase()}`));
 
   return (
-    <form action={logPlay} className="flex flex-col gap-5">
+    <form action={save} className="flex flex-col gap-5">
       <input type="hidden" name="titleId" value={titleId} />
       <input type="hidden" name="players" value={JSON.stringify(atTable.map(({ userId, guestName, won }) => ({ userId, guestName, won })))} />
 
@@ -88,11 +113,11 @@ export function PlayForm({ titleId, members, guests, today }: { titleId: string;
       <div className="grid grid-cols-2 gap-3">
         <label className="flex min-w-0 flex-col gap-1 text-sm text-muted">
           Date
-          <input name="date" type="date" required defaultValue={today} max={today} className={`${FIELD} min-w-0 appearance-none`} />
+          <input name="date" type="date" required defaultValue={draft.date ?? today} max={today} className={`${FIELD} min-w-0 appearance-none`} />
         </label>
         <label className="flex min-w-0 flex-col gap-1 text-sm text-muted">
           Minutes (optional)
-          <input name="minutes" type="number" inputMode="numeric" min={1} max={2880} className={FIELD} />
+          <input name="minutes" type="number" inputMode="numeric" min={1} max={2880} defaultValue={draft.minutes} className={FIELD} />
         </label>
       </div>
       <label className="flex flex-col gap-1 text-sm text-muted">

@@ -7,8 +7,11 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
-import { PlexError, plexConfigured, readPlexLibrary } from "./plex";
+import { today } from "./labels";
+import { PlexError, plexConfigured, plexWatches, readPlexLibrary } from "./plex";
 import { uniqueTitles, type MatchedTitle, type PlexItem } from "./plex-library";
+import { filmChange, showChange, type Watch } from "./plex-watched";
+import { seasonDates } from "./queries";
 import { tmdbFind } from "./tmdb";
 
 const CHUNK = 500;
@@ -33,14 +36,19 @@ export async function beginPlexSync(): Promise<string | null> {
     });
 }
 
-export type PlexReport = { onPlex: number; added: number; removed: number; unmatched: number; requestsFulfilled: number };
+export type PlexReport = { onPlex: number; added: number; removed: number; unmatched: number; requestsFulfilled: number; watched: number | null };
 
 /** Does the sync that beginPlexSync() marked as started, and records how it went. Never throws. */
 export async function finishPlexSync(syncId: string): Promise<PlexReport | "failed"> {
     try {
-        const { unmatched, ...counts } = await syncLibrary();
-        await db.update(schema.plexSyncs).set({ ...counts, unmatched, finishedAt: new Date() }).where(eq(schema.plexSyncs.id, syncId));
-        return { ...counts, unmatched: unmatched.length };
+        const { unmatched, complete, titleOf, ...counts } = await syncLibrary();
+        // With a title still to be looked up, what was watched of it would be passed over for good.
+        const watched = !complete ? null : await syncWatched(titleOf).catch((error) => {
+            console.error("Could not read what was watched on Plex:", error);
+            return null;
+        });
+        await db.update(schema.plexSyncs).set({ ...counts, watched, unmatched, finishedAt: new Date() }).where(eq(schema.plexSyncs.id, syncId));
+        return { ...counts, watched, unmatched: unmatched.length };
     } catch (error) {
         console.error("Plex sync failed:", error);
         const message = error instanceof PlexError ? error.message : "Something went wrong part-way. The details are in the server's log.";
@@ -73,7 +81,7 @@ async function matchToTmdb(items: PlexItem[]): Promise<{ matched: MatchedTitle[]
     const queue = [...items];
     const worker = async () => {
         for (let item = queue.shift(); item; item = queue.shift()) {
-            const { kind, name, year, addedAt, ids } = item;
+            const { key, kind, name, year, addedAt, ids } = item;
             const sourceId =
                 ids.tmdb ??
                 (await tmdbFind(kind, ids).catch((error) => {
@@ -81,7 +89,7 @@ async function matchToTmdb(items: PlexItem[]): Promise<{ matched: MatchedTitle[]
                     complete = false;
                     return null;
                 }));
-            if (sourceId) matched.push({ kind, sourceId, name, year, addedAt });
+            if (sourceId) matched.push({ key, kind, sourceId, name, year, addedAt });
             else unmatched.push({ kind, name, year });
         }
     };
@@ -100,6 +108,7 @@ async function syncLibrary() {
         if (households.length === 0) throw new PlexError("No household is marked as using this Plex server.");
 
         const arrived = new Map<string, Date | null>();
+        const idOf = new Map<string, string>();
         for (const chunk of chunks(titles)) {
             await tx
                 .insert(schema.titles)
@@ -110,6 +119,7 @@ async function syncLibrary() {
                 .from(schema.titles)
                 .where(and(eq(schema.titles.source, "tmdb"), inArray(schema.titles.sourceId, chunk.map((t) => t.sourceId))));
             const ids = new Map(rows.map((r) => [`${r.kind}:${r.sourceId}`, r.id]));
+            for (const [key, id] of ids) idOf.set(key, id);
             for (const t of chunk) arrived.set(ids.get(`${t.kind}:${t.sourceId}`)!, t.addedAt);
         }
 
@@ -145,8 +155,74 @@ async function syncLibrary() {
             ))
             .returning({ id: schema.requests.id });
 
-        return { onPlex: titles.length, added: added.size, removed: removed.size, requestsFulfilled: fulfilled.length, unmatched };
+        // The server lists the same film more than once when it has it in two libraries.
+        const titleOf = new Map(matched.flatMap((m): [string, string][] => (m.key ? [[m.key, idOf.get(`${m.kind}:${m.sourceId}`)!]] : [])));
+        return { onPlex: titles.length, added: added.size, removed: removed.size, requestsFulfilled: fulfilled.length, unmatched, complete, titleOf };
     });
+}
+
+// ---------------------------------------------------------------------------
+// What people watched
+// ---------------------------------------------------------------------------
+
+/** Brings each linked person's library up to what they watched since the last look. Returns how many entries changed. */
+async function syncWatched(titleOf: Map<string, string>): Promise<number> {
+    const { users: u, households: h } = schema;
+    const people = await db
+        .select({ id: u.id, account: u.plexAccountId, since: u.plexWatchedTo })
+        .from(u)
+        .innerJoin(h, eq(h.id, u.householdId))
+        .where(and(sql`${u.plexAccountId} is not null`, eq(h.hasPlex, true)));
+    // Two people who watch on one account are both brought up to date from one read of it.
+    const read = new Map<string, ReturnType<typeof plexWatches>>();
+    let changed = 0;
+    for (const person of people) {
+        const account = person.account!;
+        if (!read.has(account)) read.set(account, plexWatches(account));
+        const { sure, watches } = await read.get(account)!;
+        changed += await applyWatches(person, titleOf, watches, sure);
+    }
+    return changed;
+}
+
+async function applyWatches(person: { id: string; account: string | null; since: Date | null }, titleOf: Map<string, string>, watches: Watch[], sure: boolean): Promise<number> {
+    const { entries: e, titles: t, users: u } = schema;
+    const { since } = person;
+    const byTitle = new Map<string, Watch[]>();
+    for (const watch of watches) {
+        const titleId = titleOf.get(watch.key);
+        if (titleId) byTitle.set(titleId, [...(byTitle.get(titleId) ?? []), watch]);
+    }
+    const fresh = [...byTitle].filter(([, seen]) => seen.some((w) => !since || w.at > since)).map(([titleId]) => titleId);
+    const dates = await seasonDates(fresh);
+    let changed = 0;
+
+    await db.transaction(async (tx) => {
+        for (const chunk of chunks(fresh)) {
+            const rows = await tx
+                .select({
+                    titleId: t.id, kind: t.kind, details: t.details,
+                    entry: { id: e.id, status: e.status, season: e.season, episode: e.episode, startedAt: e.startedAt, finishedAt: e.finishedAt, timesFinished: e.timesFinished },
+                })
+                .from(t)
+                .leftJoin(e, and(eq(e.titleId, t.id), eq(e.userId, person.id)))
+                .where(inArray(t.id, chunk));
+            for (const { titleId, kind, details, entry } of rows) {
+                const seen = byTitle.get(titleId)!;
+                const change =
+                    kind === "movie"
+                        ? filmChange(entry, new Date(Math.max(...seen.map((w) => w.at.getTime()))), sure)
+                        : showChange(entry, seen.flatMap((w) => (w.episode ? [{ episode: w.episode, at: w.at }] : [])), since, details, dates.get(titleId) ?? [], today());
+                if (!change) continue;
+                await tx.insert(e).values({ userId: person.id, titleId, ...change }).onConflictDoUpdate({ target: [e.userId, e.titleId], set: { ...change, updatedAt: new Date() } });
+                changed++;
+            }
+        }
+        // Only while still linked to the same account: an admin may have changed it during the read.
+        const latest = watches.reduce((most, w) => Math.max(most, w.at.getTime()), since?.getTime() ?? 0);
+        if (latest > 0) await tx.update(u).set({ plexWatchedTo: new Date(latest) }).where(and(eq(u.id, person.id), eq(u.plexAccountId, person.account!)));
+    });
+    return changed;
 }
 
 // ---------------------------------------------------------------------------
@@ -154,7 +230,7 @@ async function syncLibrary() {
 // ---------------------------------------------------------------------------
 
 export async function plexOverview() {
-    const [[latest], [lastGood], [going], requests, households] = await Promise.all([
+    const [[latest], [lastGood], [going], requests, households, people] = await Promise.all([
         db.select().from(schema.plexSyncs).orderBy(desc(schema.plexSyncs.startedAt)).limit(1),
         db
             .select()
@@ -180,6 +256,12 @@ export async function plexOverview() {
             .where(eq(schema.requests.status, "open"))
             .orderBy(asc(schema.requests.createdAt)),
         db.select({ id: schema.households.id, name: schema.households.name, hasPlex: schema.households.hasPlex }).from(schema.households).orderBy(schema.households.createdAt),
+        db
+            .select({ id: schema.users.id, name: schema.users.name, plexAccountId: schema.users.plexAccountId })
+            .from(schema.users)
+            .innerJoin(schema.households, eq(schema.households.id, schema.users.householdId))
+            .where(eq(schema.households.hasPlex, true))
+            .orderBy(schema.households.createdAt, schema.users.createdAt),
     ]);
-    return { lastGood: lastGood ?? null, error: latest?.error ?? null, running: Boolean(going), requests, households };
+    return { lastGood: lastGood ?? null, error: latest?.error ?? null, running: Boolean(going), requests, households, people };
 }

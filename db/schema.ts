@@ -119,6 +119,10 @@ export const users = pgTable(
         role: userRole("role").notNull().default("member"),
         canRequestPlex: boolean("can_request_plex").notNull().default(false),
         steamId: text("steam_id"),
+        /** The account on the Plex server this person watches with. An admin says which. */
+        plexAccountId: text("plex_account_id"),
+        /** What Plex saw up to here is in the person's library already, or was from before they were linked. */
+        plexWatchedTo: timestamp("plex_watched_to", { withTimezone: true }),
         /** Who sees a title's rating when this person first gives one. Each rating can then be changed by itself. */
         ratingVisibility: ratingVisibility("rating_visibility").notNull().default("private"),
         /** The id this account had in the old Appwrite-based Watchlist, if any. */
@@ -615,8 +619,40 @@ export const plexSyncs = pgTable(
         removed: integer("removed").notNull().default(0),
         requestsFulfilled: integer("requests_fulfilled").notNull().default(0),
         unmatched: jsonb("unmatched").$type<PlexUnmatched[]>().notNull().default([]),
+        /** Films finished and shows moved on by what people watched. Null when that part failed. */
+        watched: integer("watched"),
     },
     (t) => [index("plex_syncs_started_idx").on(t.startedAt)],
+);
+
+// ---------------------------------------------------------------------------
+// Alerts
+// ---------------------------------------------------------------------------
+
+/** One browser or phone that asked for alerts. The keys are the browser's own, made for this app. */
+export const pushSubscriptions = pgTable(
+    "push_subscriptions",
+    {
+        id: id(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        /** Where the browser's maker takes messages for it. */
+        endpoint: text("endpoint").notNull(),
+        p256dh: text("p256dh").notNull(),
+        auth: text("auth").notNull(),
+        createdAt: createdAt(),
+    },
+    (t) => [uniqueIndex("push_subscriptions_endpoint_unique").on(t.endpoint), index("push_subscriptions_user_idx").on(t.userId)],
+);
+
+/** What somebody has been told already, so nothing is said twice. */
+export const alertsSent = pgTable(
+    "alerts_sent",
+    {
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        key: text("key").notNull(),
+        at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [primaryKey({ columns: [t.userId, t.key] })],
 );
 
 /** A request that a title be added to Plex. */

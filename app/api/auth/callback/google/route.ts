@@ -2,7 +2,8 @@
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
 import { decodeIdToken } from "arctic";
-import { SESSION_COOKIE, appUrl, cookieOptions, createSession, googleClient, userForGoogleProfile } from "@/lib/auth";
+import { appUrl } from "@/lib/app-url";
+import { SESSION_COOKIE, cookieOptions, createSession, googleClient, userForGoogleProfile } from "@/lib/auth";
 import { INVITE_COOKIE } from "@/lib/invites";
 
 type IdTokenClaims = { sub?: string; email?: string; email_verified?: boolean; name?: string; picture?: string };

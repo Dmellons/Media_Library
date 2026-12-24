@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { watchedNext } from "@/app/actions";
+import { setStatus, watchedNext } from "@/app/actions";
 import { AskBox } from "@/components/ask-box";
 import { Poster } from "@/components/poster";
 import { Submit } from "@/components/submit";
@@ -67,6 +67,9 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
       {aiConfigured() && (
         <section className="min-w-0 md:col-span-2 md:max-w-xl">
           <AskBox />
+          <Link href="/log" className="mt-1 inline-flex min-h-11 items-center font-semibold text-accent">
+            Say what you watched or played
+          </Link>
         </section>
       )}
       {household.hasPlex && (
@@ -121,6 +124,14 @@ export default async function Tonight({ searchParams }: PageProps<"/">) {
                     )}
                   </div>
                 </Link>
+                {u.kind === "movie" && (
+                  <form action={setStatus}>
+                    <input type="hidden" name="titleId" value={u.id} />
+                    <Submit name="status" value="finished" aria-label={`Finished ${u.name}`} className={BUTTON_QUIET}>
+                      Finished
+                    </Submit>
+                  </form>
+                )}
                 {u.kind === "tv" && (!episode || episode.aired) && (
                   <form action={watchedNext}>
                     <input type="hidden" name="titleId" value={u.id} />

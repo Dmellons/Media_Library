@@ -68,7 +68,7 @@ New fields:
 | Field | Meaning |
 |-------|---------|
 | `availability.digital` | Owned digitally: `steam`, `xbox`, `playstation` and so on |
-| `last_watched`, `next_episode` | Shows: `{season, episode}`, or null |
+| `last_watched`, `next_episode` | Shows: `{season, episode}`, or null. `next_episode` is null until that episode has aired |
 | `path` | The title's page in this app |
 | `user.game_subscriptions` | Names such as "PC Game Pass" |
 | `counts.library` | Titles with no status |

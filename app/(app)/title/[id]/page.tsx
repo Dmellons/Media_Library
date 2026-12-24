@@ -16,11 +16,10 @@ import { requireUser } from "@/lib/auth";
 import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
 import { friendRatings } from "@/lib/friends";
 import { andList, weightOf, winners } from "@/lib/game-night";
-import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, isReading, metaLine, onServices, runtimeLabel } from "@/lib/labels";
+import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, hasAired, isReading, metaLine, onServices, runtimeLabel } from "@/lib/labels";
 import { colorsOf } from "@/lib/palette";
 import { withColors } from "@/lib/poster-colors";
-import { showProgress } from "@/lib/progress";
-import { firstName, getHousehold, getTitle, hasPsPlus, playsOf, recentGuests, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
+import { firstName, getHousehold, getTitle, hasPsPlus, playsOf, recentGuests, showStanding, subscriptionServices, titlePage, titleSeasons } from "@/lib/queries";
 
 export async function generateMetadata({ params }: PageProps<"/title/[id]">): Promise<Metadata> {
   const title = await getTitle((await params).id);
@@ -86,10 +85,14 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   const isBook = isReading(title.kind);
   // What the household has decides whether these can be started, so it comes first.
   const ownedFirst = isGame || isBook;
-  const progress = title.kind === "tv" && entry ? showProgress(entry, title.details.seasonEpisodes) : null;
-  const tracking = title.kind === "tv" && (entry?.status === "in_progress" || entry?.status === "paused");
-  const next = tracking ? progress?.next : null;
+  const show = title.kind === "tv" && entry ? await showStanding(user, title) : null;
+  const progress = show?.progress;
+  const tracking = show !== null && (entry?.status === "in_progress" || entry?.status === "paused" || show.isBack);
+  const next = tracking ? show.next : null;
   const nextEpisode = next && (await seasonWithEpisodes(title, next.season))?.episodes.find((e) => e.number === next.episode);
+  // The season has just been read, so its own date is the better one.
+  const airDate = nextEpisode?.airDate ?? next?.airDate;
+  const canWatch = !progress || Boolean(next && (nextEpisode?.airDate ? hasAired(nextEpisode.airDate) : next.aired));
   const makers = title.kind === "video_game" ? about.developers : isBoard ? about.designers : isBook ? (title.details.authors ?? []).slice(1) : (about.crew?.[0]?.names ?? about.networks);
   const { bestWith, complexity } = title.details;
   const members = household.members.map((m) => ({ id: m.id, name: firstName(m.name) }));
@@ -324,18 +327,21 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
           <div className="flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <div className="text-xl leading-tight font-extrabold tracking-tight">
-                {progress?.next
-                  ? `Next: season ${progress.next.season}, episode ${progress.next.episode}`
-                  : entry?.season
+                {next
+                  ? `${show.isBack ? "New" : "Next"}: season ${next.season}, episode ${next.episode}`
+                  : progress
+                    ? "Caught up"
+                    : entry?.season
                     ? `Watched up to season ${entry.season}${entry.episode ? `, episode ${entry.episode}` : ""}`
                     : "Not started"}
               </div>
-              {nextEpisode && (
+              {next && (
                 <div className="text-ink-soft">
-                  {nextEpisode.name}
-                  {nextEpisode.airDate && <span className="text-sm text-muted"> · {dateLabel(nextEpisode.airDate)}</span>}
+                  {[nextEpisode?.name, canWatch ? null : airDate ? `airs ${dateLabel(airDate)}` : "no date yet"].filter(Boolean).join(", ")}
+                  {canWatch && airDate && <span className="text-sm text-muted"> · {dateLabel(airDate)}</span>}
                 </div>
               )}
+              {progress && !next && <div className="text-ink-soft">No more episodes have been announced.</div>}
               {progress && (
                 <>
                   <div className="text-sm text-muted">
@@ -347,10 +353,12 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
                 </>
               )}
             </div>
-            <form action={watchedNext}>
-              {hidden}
-              <Submit className={BUTTON_PRIMARY}>Watched</Submit>
-            </form>
+            {canWatch && (
+              <form action={watchedNext}>
+                {hidden}
+                <Submit className={BUTTON_PRIMARY}>Watched</Submit>
+              </form>
+            )}
           </div>
           <Sheet label="Set where you are" title="Where are you up to?" buttonClassName="min-h-11 self-start text-sm text-muted underline">
             <form action={setProgress} className="flex flex-col gap-4">

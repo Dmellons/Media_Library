@@ -14,15 +14,18 @@ import { ensureTitle, parseTitleKey, syncProviderList } from "@/lib/catalog";
 import { ratingColumns } from "@/lib/friends";
 import { readPlayers } from "@/lib/game-night";
 import { PHYSICAL_FORMATS, platformFor, STATUSES, type Status } from "@/lib/labels";
-import { advance, canTrack, showProgress } from "@/lib/progress";
+import { canTrack, isFinishedAt } from "@/lib/progress";
 import { plexConfigured } from "@/lib/plex";
 import { beginPlexSync, finishPlexSync } from "@/lib/plex-sync";
-import { getCopy, getHousehold, getTitle } from "@/lib/queries";
+import { copyName, getCopy, getHousehold, getTitle, showPosition, showStanding } from "@/lib/queries";
+import { forgetRemoval, removeWithUndo, undoRemoval } from "@/lib/undo";
 
 const text = (form: FormData, name: string) => {
     const value = form.get(name);
     return typeof value === "string" ? value.trim() : "";
 };
+
+const isId = (value: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
 
 const parseStatus = (raw: string): Status | null => (STATUSES.includes(raw as Status) ? (raw as Status) : null);
 
@@ -117,19 +120,24 @@ export async function toggleFavorite(form: FormData) {
     refreshAll();
 }
 
-/** "Watched": moves a show on by one episode, finishing it after the last. */
+/** "Watched": moves a show on by one episode, finishing it after the last one there will be. */
 export async function watchedNext(form: FormData) {
     const user = await requireUser();
     const title = await getTitle(text(form, "titleId"));
     if (!title || title.kind !== "tv") return;
-    const [entry] = await db
-        .select({ season: schema.entries.season, episode: schema.entries.episode })
-        .from(schema.entries)
-        .where(and(eq(schema.entries.userId, user.id), eq(schema.entries.titleId, title.id)))
-        .limit(1);
-    const next = advance({ season: entry?.season ?? null, episode: entry?.episode ?? null }, title.details.seasonEpisodes);
-    const status: Status = next.finished ? "finished" : "in_progress";
-    await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), season: next.season, episode: next.episode });
+    const { progress, next } = await showStanding(user, title);
+    let position;
+    if (progress) {
+        // Nothing next, or nothing that has aired: an old page, or a second press.
+        if (!next?.aired) return refreshAll();
+        position = { season: next.season, episode: next.episode };
+    } else {
+        // No episode counts: count up within the season the person says they are in.
+        const at = await showPosition(user, title.id);
+        position = { season: at.season ?? 1, episode: (at.episode ?? 0) + 1 };
+    }
+    const status: Status = isFinishedAt(position, title.details) ? "finished" : "in_progress";
+    await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), ...position });
     refreshAll();
 }
 
@@ -140,7 +148,7 @@ export async function watchedThrough(form: FormData) {
     const position = { season: Number(text(form, "season")), episode: Number(text(form, "episode")) };
     if (!title || title.kind !== "tv" || !Number.isInteger(position.season) || !Number.isInteger(position.episode)) return;
     if (!canTrack(position.season, position.episode, title.details.seasonEpisodes)) return;
-    const status: Status = showProgress(position, title.details.seasonEpisodes)?.next === null ? "finished" : "in_progress";
+    const status: Status = isFinishedAt(position, title.details) ? "finished" : "in_progress";
     await upsertEntry(user.id, title.id, { ...(await statusPatch(user.id, title.id, status)), ...position });
     refreshAll();
 }
@@ -168,9 +176,29 @@ export async function saveReview(form: FormData) {
 /** Takes a title out of the person's library. The household's copies of it stay. */
 export async function removeEntry(form: FormData) {
     const user = await requireUser();
-    const titleId = text(form, "titleId");
-    if (!(await getTitle(titleId))) return;
-    await db.delete(schema.entries).where(and(eq(schema.entries.userId, user.id), eq(schema.entries.titleId, titleId)));
+    const title = await getTitle(text(form, "titleId"));
+    if (!title) return;
+    const [entry] = await db
+        .select({ id: schema.entries.id })
+        .from(schema.entries)
+        .where(and(eq(schema.entries.userId, user.id), eq(schema.entries.titleId, title.id)))
+        .limit(1);
+    if (entry) await removeWithUndo(user, "entry", entry.id, `${title.name} from your library`);
+    refreshAll();
+}
+
+/** Puts back what was removed last. */
+export async function undoRemove(form: FormData) {
+    const user = await requireUser();
+    const removalId = text(form, "removalId");
+    if (isId(removalId)) await undoRemoval(user, removalId);
+    refreshAll();
+}
+
+export async function dismissRemoval(form: FormData) {
+    const user = await requireUser();
+    const removalId = text(form, "removalId");
+    if (isId(removalId)) await forgetRemoval(user, removalId);
     refreshAll();
 }
 
@@ -202,8 +230,8 @@ export async function addCopy(form: FormData) {
 export async function removeCopy(form: FormData) {
     const user = await requireUser();
     const copyId = text(form, "copyId");
-    if (!/^[0-9a-f-]{36}$/i.test(copyId)) return;
-    await db.delete(schema.copies).where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, user.householdId)));
+    if (!isId(copyId)) return;
+    await removeWithUndo(user, "copy", copyId, await copyName(user, copyId));
     refreshAll();
     if (text(form, "then") === "shelf") redirect("/shelf");
 }
@@ -212,8 +240,8 @@ export async function removeCopy(form: FormData) {
 export async function removePhoto(form: FormData) {
     const user = await requireUser();
     const photoId = text(form, "photoId");
-    if (!/^[0-9a-f-]{36}$/i.test(photoId)) return;
-    await db.delete(schema.photos).where(and(eq(schema.photos.id, photoId), eq(schema.photos.householdId, user.householdId)));
+    if (!isId(photoId)) return;
+    await removeWithUndo(user, "photo", photoId, "a photo");
     refreshAll();
 }
 
@@ -271,8 +299,8 @@ export async function logPlay(form: FormData) {
 export async function removePlay(form: FormData) {
     const user = await requireUser();
     const playId = text(form, "playId");
-    if (!/^[0-9a-f-]{36}$/i.test(playId)) return;
-    await db.delete(schema.plays).where(and(eq(schema.plays.id, playId), eq(schema.plays.householdId, user.householdId)));
+    if (!isId(playId)) return;
+    await removeWithUndo(user, "play", playId, "a play");
     refreshAll();
 }
 

@@ -200,6 +200,9 @@ export type TitleDetails = {
     showStatus?: string;
     /** Episodes in each numbered season, season 1 first. */
     seasonEpisodes?: number[];
+    /** The latest episode to air, and the first that has not, as of the last read. */
+    lastEpisode?: { season: number; episode: number };
+    nextEpisode?: { season: number; episode: number; airDate?: string };
     // video games
     platforms?: string[];
     // board games
@@ -466,6 +469,24 @@ export const photos = pgTable(
         createdAt: createdAt(),
     },
     (t) => [index("photos_household_idx").on(t.householdId), index("photos_copy_idx").on(t.copyId)],
+);
+
+/** A deleted row as Postgres writes it in JSON, and the table it came from. */
+export type RemovedRow = { table: string; row: Record<string, unknown> };
+
+/** What somebody removed lately, kept for a day so that it can be put back (lib/undo.ts). */
+export const removals = pgTable(
+    "removals",
+    {
+        id: id(),
+        userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+        /** What to call it: "Dune from your library". */
+        name: text("name").notNull(),
+        /** In the order to put them back. */
+        rows: jsonb("rows").$type<RemovedRow[]>().notNull(),
+        removedAt: timestamp("removed_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("removals_user_idx").on(t.userId, t.removedAt)],
 );
 
 /** A barcode is looked up once; after someone confirms the match, later scans are instant. */

@@ -1,6 +1,6 @@
 // lib/tmdb.ts — The Movie Database: search, details and where-to-watch.
 import "server-only";
-import type { Episode, TitleAbout } from "@/db/schema";
+import type { Episode, TitleAbout, TitleDetails } from "@/db/schema";
 import { episodeFrom, seasonsFrom, tmdbAbout, type RawEpisode, type RawTmdbAbout, type SeasonSummary } from "./about";
 import type { Similar } from "./taste";
 
@@ -100,7 +100,7 @@ export type TmdbDetails = {
     backdropUrl: string | null;
     genres: string[];
     runtimeMinutes: number | null;
-    details: { seasons?: number; episodes?: number; showStatus?: string; seasonEpisodes?: number[] };
+    details: Pick<TitleDetails, "seasons" | "episodes" | "showStatus" | "seasonEpisodes" | "lastEpisode" | "nextEpisode">;
     about: TitleAbout;
     /** Every season, specials included. Empty for a film. */
     seasons: SeasonSummary[];
@@ -126,7 +126,7 @@ type RawDetails = RawTmdbAbout & {
     genres?: { name: string }[];
     runtime?: number | null;
     episode_run_time?: number[];
-    last_episode_to_air?: { runtime?: number | null } | null;
+    last_episode_to_air?: { season_number?: number; episode_number?: number; runtime?: number | null } | null;
     number_of_seasons?: number;
     number_of_episodes?: number;
     status?: string;
@@ -178,6 +178,7 @@ export async function tmdbDetails(kind: TmdbKind, sourceId: string, regions: str
         .filter((s) => s.season_number > 0)
         .sort((a, b) => a.season_number - b.season_number)
         .map((s) => s.episode_count);
+    const [last, next] = [d.last_episode_to_air, d.next_episode_to_air];
 
     return {
         name: d.title ?? d.name ?? "Untitled",
@@ -190,7 +191,15 @@ export async function tmdbDetails(kind: TmdbKind, sourceId: string, regions: str
         runtimeMinutes: typeof runtime === "number" && runtime > 0 ? runtime : null,
         details:
             kind === "tv"
-                ? { seasons: d.number_of_seasons, episodes: d.number_of_episodes, showStatus: d.status, seasonEpisodes }
+                ? {
+                      seasons: d.number_of_seasons,
+                      episodes: d.number_of_episodes,
+                      showStatus: d.status,
+                      seasonEpisodes,
+                      // Written even when there is none, so that a refresh clears an old one.
+                      lastEpisode: last?.season_number && last.episode_number ? { season: last.season_number, episode: last.episode_number } : undefined,
+                      nextEpisode: next?.season_number ? { season: next.season_number, episode: next.episode_number, airDate: next.air_date || undefined } : undefined,
+                  }
                 : {},
         about: tmdbAbout(kind, d, regions),
         seasons: kind === "tv" ? seasonsFrom(d.seasons) : [],

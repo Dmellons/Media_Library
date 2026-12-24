@@ -16,6 +16,8 @@
     "bgg:check": "tsx --env-file=.env scripts/check-bgg.ts",
     "cover:check": "tsx --conditions=react-server --env-file=.env scripts/check-cover.ts",
     "test": "tsx --test migration/*.test.ts lib/*.test.ts",
+    "test:db": "tsx --conditions=react-server --test tests/db/*.test.ts",
+    "typecheck": "next typegen && tsc --noEmit",
     "migrate:load": "tsx --env-file=.env scripts/load-migration.ts"
   },
   "dependencies": {

@@ -434,6 +434,7 @@ export type ShelfCopy = {
     posterUrl: string | null;
     posterColors: PosterColors | null;
     details: schema.TitleDetails | null;
+    genres: string[] | null;
     runtimeMinutes: number | null;
     myStatus: Status | null;
 };
@@ -455,6 +456,7 @@ export async function shelf(viewer: Viewer) {
                 posterUrl: schema.titles.posterUrl,
                 posterColors: schema.titles.posterColors,
                 details: schema.titles.details,
+                genres: schema.titles.genres,
                 runtimeMinutes: schema.titles.runtimeMinutes,
                 myStatus: schema.entries.status,
             })

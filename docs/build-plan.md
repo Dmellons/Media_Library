@@ -14,7 +14,7 @@ is built, what is next, and what each remaining piece is waiting on.
 | Title, the rest | Rotten Tomatoes score by the name (films, some shows), trailers that play in place, screenshots, seasons, cast (each opens a Google search), and a table of details: studio, network, developer, publisher, dates, age rating, scores, time to finish. |
 | Season (`/title/…/season/…`) | Every episode with its date and length; open one for the still, synopsis, director, writers, guests and "Watched up to here". |
 | Discover (`/discover`) | One search over TMDB and IGDB showing Owned and Streaming on / Included with; add to queue. Below it, suggestions: a "For you" list, and a box to ask the household's AI server for something. |
-| Shelf (`/shelf`) | The household's copies by section, with a player-count filter for board games. |
+| Shelf (`/shelf`) | The household's copies by section, standing on planks or A to Z, with a filter by name, format, genre and status, and by player count for board games. |
 | Friends (`/friends`) | Requests, friends and their latest ratings, who sees yours, and invitations (admins). In the menu behind the avatar on a phone. |
 | Settings (`/settings`) | The household's services, name and country; sign out. Admins also get Plex (`/settings/plex`). |
 

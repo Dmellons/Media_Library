@@ -49,6 +49,23 @@ type RawSearch = {
 
 const yearOf = (date?: string | null) => (date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
 
+/**
+ * The films of a series, by the name on the box: TMDB keeps "The Matrix
+ * Collection" as one entry with every film in it. Null when it knows no such series.
+ */
+export async function filmsOfCollection(query: string): Promise<{ name: string; films: TmdbSearchResult[] } | null> {
+    const { results } = await tmdb<{ results?: { id: number; name: string }[] }>(`/search/collection?query=${encodeURIComponent(query)}`);
+    const found = results?.[0];
+    if (!found) return null;
+    const { parts = [] } = await tmdb<{ parts?: RawSearch["results"] }>(`/collection/${found.id}`);
+    const today = new Date().toLocaleDateString("en-CA");
+    const films = parts
+        .filter((p) => p.release_date && p.release_date <= today)
+        .sort((a, b) => a.release_date!.localeCompare(b.release_date!))
+        .map((p) => ({ kind: "movie" as const, sourceId: String(p.id), name: p.title ?? "Untitled", year: yearOf(p.release_date), posterUrl: p.poster_path ? `${IMG}/w342${p.poster_path}` : null, overview: p.overview || null }));
+    return { name: found.name, films };
+}
+
 export async function searchTmdb(query: string): Promise<TmdbSearchResult[]> {
     const data = await tmdb<RawSearch>(`/search/multi?query=${encodeURIComponent(query)}&include_adult=false`);
     return data.results

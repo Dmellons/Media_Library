@@ -235,6 +235,23 @@ Done:
   Screen. Only browser makers' addresses may be called: keep `isPushAddress` in front of
   anything a browser sends. Encryption checked against a local stand-in, not a real phone.
 
+- The scan screen: Quick scan adds what is certain (one plain match, a format, not owned)
+  and keeps the rest "To check". A box set is a copy with no title and a label, and each
+  title in it is a copy with `box_set_id`; the box itself is left off the shelf, and
+  `filmsInBox` fills it in from TMDB's collections. A shelf's spines are read from a photo at
+  `/shelf/photo` (`lib/shelf-photo.ts`), checked in a list, and the photo is not kept. Needs
+  migration `0012_things_and_box_sets`: run `npm run db:migrate` before restarting on this code.
+- Details of a copy (price, condition, who has it, photos) are at `/shelf/copy/[copyId]`, and
+  the Shelf lists what is lent out.
+- Things that are not titles (`/things`, `things` table, `lib/things.ts`): guitars first, but
+  the category is free text. The AI server reads make, model and serial number from a photo
+  and the person checks them. `/things/print` and `/api/things/csv` are for insurance. A photo
+  belongs to a copy or a thing, never both.
+- `npm run cover:check -- --shelf photo.jpg` and `-- --thing photo.jpg` show what the real model
+  reads. Both prompts have only met the stand-in.
+- In a query on one table Drizzle writes columns without the table's name, so a raw subquery
+  that points back at the outer table must name it by hand (`photoIds` in `lib/things.ts`).
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

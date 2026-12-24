@@ -6,9 +6,21 @@
 import "server-only";
 import { askModel, CannotSeeError } from "./ai";
 import type { CurrentUser } from "./auth";
-import { candidatesFor, withOwned, type Candidates, type ScanResult } from "./barcode-lookup";
-import { clearMatch, COVER_PROMPT, coverName, coverQueries, parseCover } from "./cover";
+import { candidatesFor, withOwned, type Candidate, type Candidates, type ScanResult } from "./barcode-lookup";
+import { clearMatch, COVER_PROMPT, coverName, coverQueries, parseCover, type CoverReading } from "./cover";
 import { metronConfigured } from "./metron";
+
+/** Finds the titles a reading may be of, the clear one first, each with the copies the household has. */
+export async function matchReading(user: Pick<CurrentUser, "householdId">, reading: CoverReading): Promise<Candidates & { match: Candidate | null }> {
+    let search: Candidates = { candidates: [], failed: false };
+    for (const query of coverQueries(reading)) {
+        search = await candidatesFor(query, reading.hint);
+        if (search.candidates.length || search.failed) break;
+    }
+    const candidates = await withOwned(user.householdId, search.candidates);
+    const match = clearMatch(reading, candidates);
+    return { candidates: match ? [match, ...candidates.filter((c) => c !== match)] : candidates, match, failed: search.failed };
+}
 
 export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: Buffer): Promise<ScanResult | { error: string }> {
     let answer: string;
@@ -29,13 +41,7 @@ export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: 
         return { error: "Could not read a title on that cover. Fill the frame with it, avoid glare, and try again." };
     }
 
-    let search: Candidates = { candidates: [], failed: false };
-    for (const query of coverQueries(reading)) {
-        search = await candidatesFor(query, reading.hint);
-        if (search.candidates.length || search.failed) break;
-    }
-    const candidates = await withOwned(user.householdId, search.candidates);
-    const match = clearMatch(reading, candidates);
+    const { candidates, match, failed } = await matchReading(user, reading);
     return {
         from: "cover",
         code: null,
@@ -47,9 +53,9 @@ export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: 
         edition: reading.edition,
         query: reading.author ? `${reading.title} ${reading.author}` : coverName(reading),
         confirmed: [],
-        candidates: match ? [match, ...candidates.filter((c) => c !== match)] : candidates,
+        candidates,
         clear: match !== null,
-        searchFailed: search.failed,
+        searchFailed: failed,
         comic: reading.format === "comic_issue" && !metronConfigured() ? "needs_metron" : null,
         alreadyOwned: [],
     };

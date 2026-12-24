@@ -120,3 +120,28 @@ button.spine:focus-visible {
     opacity: 0;
   }
 }
+
+/* On paper: dark words on white, without the app around them. */
+@media print {
+  :root {
+    --color-ground: #fff;
+    --color-surface: #fff;
+    --color-raised: #eee;
+    --color-line: #ccc;
+    --color-line-strong: #999;
+    --color-ink: #000;
+    --color-ink-soft: #222;
+    --color-muted: #555;
+    --color-accent: #000;
+  }
+
+  html {
+    color-scheme: light;
+  }
+
+  header,
+  nav,
+  [role="status"] {
+    display: none !important;
+  }
+}

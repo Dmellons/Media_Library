@@ -138,6 +138,9 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
               <CopyPhotos ids={c.photoIds} of={`the ${copyLabel(c)} copy`} className="size-14" />
               <Tag>{copyLabel(c)}</Tag>
               <span className="min-w-0 flex-1 truncate text-sm text-muted">{[isGame && c.medium === "digital" && c.format !== "digital_other" ? "Digital" : null, c.edition].filter(Boolean).join(" · ")}</span>
+              <Link href={`/shelf/copy/${c.id}`} aria-label={`Details of the ${copyLabel(c)} copy`} className="inline-flex min-h-11 items-center px-2 text-sm text-muted underline">
+                Details
+              </Link>
               <form action={removeCopy}>
                 <input type="hidden" name="copyId" value={c.id} />
                 <Submit aria-label={`Remove the ${copyLabel(c)} copy`} className="min-h-11 px-2 text-sm text-muted underline">

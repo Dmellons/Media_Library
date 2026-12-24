@@ -87,7 +87,7 @@ export function whereLine(where: Where): string {
 /** The ids of the photos of each of the household's copies, oldest first. */
 async function photoIds(viewer: Viewer, which?: SQL): Promise<Map<string, string[]>> {
     const rows = await db
-        .select({ copyId: schema.photos.copyId, id: schema.photos.id })
+        .select({ copyId: schema.copies.id, id: schema.photos.id })
         .from(schema.photos)
         .innerJoin(schema.copies, eq(schema.copies.id, schema.photos.copyId))
         .where(and(eq(schema.photos.householdId, viewer.householdId), which))
@@ -485,6 +485,10 @@ export type ShelfCopy = {
     platform: string | null;
     edition: string | null;
     label: string | null;
+    /** Who has it, when somebody borrowed it. */
+    lentTo: string | null;
+    /** The box set it came in. */
+    boxName: string | null;
     titleId: string | null;
     kind: Kind | null;
     name: string | null;
@@ -497,6 +501,8 @@ export type ShelfCopy = {
     myStatus: Status | null;
 };
 
+const BOX_NAME = sql<string | null>`(select box.label from copies box where box.id = ${schema.copies.boxSetId})`;
+
 export async function shelf(viewer: Viewer) {
     const [copies, photos, [{ services }], plays] = await Promise.all([
         db
@@ -507,6 +513,8 @@ export async function shelf(viewer: Viewer) {
                 platform: schema.copies.platform,
                 edition: schema.copies.edition,
                 label: schema.copies.label,
+                lentTo: schema.copies.lentTo,
+                boxName: BOX_NAME,
                 titleId: schema.titles.id,
                 kind: schema.titles.kind,
                 name: schema.titles.name,
@@ -521,7 +529,8 @@ export async function shelf(viewer: Viewer) {
             .from(schema.copies)
             .leftJoin(schema.titles, eq(schema.titles.id, schema.copies.titleId))
             .leftJoin(schema.entries, and(eq(schema.entries.titleId, schema.copies.titleId), eq(schema.entries.userId, viewer.id)))
-            .where(eq(schema.copies.householdId, viewer.householdId))
+            // What is in a box stands on the shelf; the box itself would only be there twice.
+            .where(and(eq(schema.copies.householdId, viewer.householdId), sql`not exists (select 1 from copies inside where inside.box_set_id = ${schema.copies.id})`))
             .orderBy(sql`coalesce(${schema.titles.name}, ${schema.copies.label})`),
         photoIds(viewer),
         db.select({ services: sql<number>`count(*)::int` }).from(schema.householdServices).where(eq(schema.householdServices.householdId, viewer.householdId)),
@@ -543,6 +552,21 @@ export async function getCopy(viewer: Viewer, copyId: string) {
         .where(and(eq(schema.copies.id, copyId), eq(schema.copies.householdId, viewer.householdId)))
         .limit(1);
     return copy ? { ...copy, photoIds: (await photoIds(viewer, eq(schema.copies.id, copy.id))).get(copy.id) ?? [] } : null;
+}
+
+/** The box a copy came in, and what is in the box when the copy is one. */
+export async function boxOf(viewer: Viewer, copy: { id: string; boxSetId: string | null }) {
+    const c = schema.copies;
+    const [[box], inside] = await Promise.all([
+        copy.boxSetId ? db.select({ id: c.id, label: c.label }).from(c).where(and(eq(c.id, copy.boxSetId), eq(c.householdId, viewer.householdId))).limit(1) : [],
+        db
+            .select({ id: c.id, titleId: schema.titles.id, name: schema.titles.name })
+            .from(c)
+            .innerJoin(schema.titles, eq(schema.titles.id, c.titleId))
+            .where(and(eq(c.boxSetId, copy.id), eq(c.householdId, viewer.householdId)))
+            .orderBy(schema.titles.year, schema.titles.name),
+    ]);
+    return { box: box ?? null, inside };
 }
 
 /** What to call a copy after it is gone: "the PS5 disc of Hades". */

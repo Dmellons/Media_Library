@@ -55,6 +55,13 @@ const COVERS = [
     { title: "The Glass Orchard", type: "book", format: "Paperback", year: 1998, edition: "", author: "Nora Example", number: "" },
     { title: "Starfall", type: "comic", format: "Single issue", year: 2012, edition: "", author: "", number: "3" },
 ];
+/** What it "reads" on any photo of a shelf. */
+const SPINES = [
+    { title: "The Matrix", type: "movie", format: "Blu-ray", platform: "", author: "", number: "" },
+    { title: "Dune: Part Two", type: "movie", format: "", platform: "", author: "", number: "" },
+    { title: "The Glass Orchard", type: "book", format: "Hardcover", platform: "", author: "Nora Example", number: "" },
+    { title: "No Such Film", type: "movie", format: "DVD", platform: "", author: "", number: "" },
+];
 let cover = 0;
 
 const people = (n) => Array.from({ length: n }, (_, i) => ({ name: `Actor Number${i + 1}`, order: i, profile_path: i % 4 === 3 ? null : `/face${i}.jpg` }));
@@ -251,6 +258,13 @@ createServer(async (req, res) => {
         const [system, user] = messages;
         if (Array.isArray(user.content)) {
             const jpeg = Buffer.from(user.content.find((p) => p.type === "image_url").image_url.url.split(",")[1], "base64");
+            const kind = response_format?.json_schema?.name;
+            if (kind === "shelf" || kind === "thing") {
+                console.log(`--- ${kind}: ${jpeg.length} bytes`);
+                await new Promise((done) => setTimeout(done, 800));
+                const content = kind === "shelf" ? { items: SPINES } : { category: "Guitar", make: "Example", model: "Standard", serial: "EX 0012345", year: null };
+                return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
+            }
             const answer = COVERS[process.env.COVER ?? cover++ % COVERS.length];
             console.log(`--- cover: ${jpeg.length} bytes, answered ${JSON.stringify(answer)}`);
             await new Promise((done) => setTimeout(done, 1500));
@@ -322,6 +336,11 @@ createServer(async (req, res) => {
                 .filter(([, t]) => (t.title ?? t.name).toLowerCase().includes(q))
                 .map(([key, t]) => ({ id: Number(key.split("/")[1]), media_type: key.split("/")[0], title: t.title, name: t.name, release_date: t.release_date, first_air_date: t.first_air_date, poster_path: null, overview: "A stand-in overview." })),
         });
+    }
+    if (path === "search/collection") return send({ results: /matrix/i.test(url.searchParams.get("query") ?? "") ? [{ id: 2344, name: "The Matrix Collection" }] : [] });
+    if (path === "collection/2344") {
+        const films = Object.entries(TITLES).filter(([key, t]) => key.startsWith("movie/") && /matrix/i.test(t.title));
+        return send({ id: 2344, name: "The Matrix Collection", parts: films.map(([key, t]) => ({ id: Number(key.split("/")[1]), media_type: "movie", title: t.title, release_date: t.release_date, poster_path: null })) });
     }
     const similar = path.match(/^((?:movie|tv)\/\d+)\/recommendations$/);
     if (similar) return send({ results: recommendations(similar[1]) });

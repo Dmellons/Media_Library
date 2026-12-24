@@ -124,6 +124,26 @@ export function boardGameQueries(name: string): string[] {
     return [...new Set([whole, plain, first])].filter((q) => q.length >= 2);
 }
 
+const BOX = /\b(trilogy|quadrilogy|anthology|collection|box ?set|double feature|\d+[- ]?(film|movie)s?)\b/i;
+/** Collections by a label, which say nothing about how many films are inside. */
+const NOT_A_BOX = /\b(criterion|masters of cinema|platinum|signature|steelbook|vestron|studio|archive) collection\b/gi;
+
+/** Whether a disc's product name reads like several films in one box. */
+export const isBoxName = (rawTitle: string) => BOX.test(rawTitle.replace(NOT_A_BOX, ""));
+
+/** The series in a box's name: "The Matrix 4-Film Collection" is "Matrix". */
+export function boxSeries(query: string): string {
+    const words = query
+        .replace(new RegExp(BOX.source, "gi"), " ")
+        .replace(/\b(complete|ultimate|original|definitive|movies?|films?|set|pack|\d+ ?-?)\b/gi, " ")
+        .replace(/[^\p{L}\p{N}'&.-]+/gu, " ")
+        .replace(/\s-+\s|^[\s-]+|[\s-]+$/g, " ")
+        .replace(/\s{2,}/g, " ")
+        .trim()
+        .replace(/^the (?=\S)/i, "");
+    return words || query.trim();
+}
+
 /** What a lookup's product name and category suggest: what to search for, which kind of title, and the copy's format. */
 export function readProduct(rawTitle: string, category = ""): { query: string; kind: KindHint; format: Format | null } {
     const text = `${rawTitle} ${category}`;

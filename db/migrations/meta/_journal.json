@@ -85,6 +85,13 @@
       "when": 1798142738767,
       "tag": "0011_plex_watched_and_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798143463459,
+      "tag": "0012_things_and_box_sets",
+      "breakpoints": true
     }
   ]
 }

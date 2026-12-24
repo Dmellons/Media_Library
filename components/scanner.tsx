@@ -4,11 +4,12 @@
 // go straight on to the next one, so a whole shelf goes in at one sitting.
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { IScannerControls } from "@zxing/browser";
-import { coverLookup, saveScan, scanLookup, scanSearch } from "@/app/scan-actions";
-import { isIsbn, kindOfFormat, normalizeBarcode, sameBox, type Format, type KindHint } from "@/lib/barcode";
+import { boxLookup, coverLookup, saveScan, scanLookup, scanSearch, unscan, type SaveScan } from "@/app/scan-actions";
+import { isBoxName, isIsbn, kindOfFormat, normalizeBarcode, sameBox, type Format, type KindHint } from "@/lib/barcode";
 import { readExtraDigits } from "@/lib/barcode-extra";
 import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
+import { fileToPhoto, toPhoto } from "@/lib/shrink-photo";
 import { PoweredByBgg } from "./bgg";
 import { Poster } from "./poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, option } from "./ui";
@@ -24,27 +25,12 @@ const EXTRA_DIGITS_MS = 700;
 const SEARCHED_AT: Partial<Record<KindHint, string>> = { board_game: "BoardGameGeek", book: "Open Library", comic: "The comic search" };
 const justDone = (code: string) => ({ code, at: Date.now() });
 const keyOf = (c: Candidate) => `${c.source}:${c.kind}:${c.sourceId}`;
+const chosen = (c: Candidate): Pick<SaveScan, "titleId" | "candidate"> => (c.titleId ? { titleId: c.titleId } : { candidate: c });
+/** The title a scan is plainly of, when there is one. */
+const plainly = (r: ScanResult) => (r.confirmed.length > 1 ? undefined : (r.confirmed[0] ?? (r.clear ? r.candidates[0] : undefined)));
 
 type Mode = "barcode" | "cover";
 const INSTEAD: Record<Mode, string> = { barcode: "type the number under the bars", cover: "choose a photo" };
-
-/** The longest side of a photo sent to be read, in pixels: enough for small lettering, and quick to send. */
-const PHOTO_SIZE = 1280;
-
-/** A picture as a JPEG small enough to send. Null when the browser cannot make one. */
-async function toPhoto(source: CanvasImageSource, width: number, height: number): Promise<Blob | null> {
-  if (!width || !height) return null;
-  const scale = Math.min(1, PHOTO_SIZE / Math.max(width, height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  canvas.getContext("2d")?.drawImage(source, 0, 0, canvas.width, canvas.height);
-  for (const quality of [0.85, 0.6, 0.4]) {
-    const photo = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
-    if (!photo || photo.size < 900_000) return photo;
-  }
-  return null;
-}
 
 /** The five small digits beside a barcode just read from the video, or "" when there are none to be seen. */
 function besideBarcode(video: HTMLVideoElement | null, points: { getX(): number; getY(): number }[]): string {
@@ -193,7 +179,13 @@ export function Scanner({ covers }: { covers: boolean }) {
   const [label, setLabel] = useState("");
   const [search, setSearch] = useState("");
   const [searched, setSearched] = useState<Candidates | null>(null);
-  const [added, setAdded] = useState<{ name: string; format: string }[]>([]);
+  const [added, setAdded] = useState<{ name: string; format: string; copyId: string }[]>([]);
+  /** What is ticked in a box of several films or games. Null for a single one. */
+  const [box, setBox] = useState<Candidate[] | null>(null);
+  /** Adds what is certain without asking, and puts the rest aside for the end. */
+  const [quick, setQuick] = useState(false);
+  const [aside, setAside] = useState<ScanResult[]>([]);
+  const seen = useRef(new Set<string>());
   const [pending, start] = useTransition();
   const firstChoice = useRef<HTMLButtonElement>(null);
   // Only the latest lookup counts: a camera read and a typed code can overlap.
@@ -210,8 +202,24 @@ export function Scanner({ covers }: { covers: boolean }) {
     setLabel(r.query || r.rawTitle || "");
     setSearch(r.query);
     setSearched(null);
-    const pick = r.confirmed[0] ?? (r.clear ? r.candidates[0] : undefined);
+    const pick = plainly(r);
     setChoice(pick ? { type: "title", candidate: pick } : null);
+    setBox(r.confirmed.length > 1 ? r.confirmed : null);
+    if (r.confirmed.length > 1) setLabel(r.rawTitle || r.query);
+  }, []);
+  const noteAdded = (r: { name: string; copyId: string }, copy: { format: string; platform: string | null }) =>
+    setAdded((list) => [{ name: r.name, copyId: r.copyId, format: copyLabel(copy) }, ...list]);
+  /** Quick scanning: a box whose title and format are certain goes straight in. False means it needs a person. */
+  const addAtOnce = useCallback(async (r: ScanResult) => {
+    const pick = plainly(r);
+    if (!pick || !r.format || r.alreadyOwned.length > 0) return false;
+    const platform = platformFor(r.format, r.platform);
+    // A disc for no console in particular would have to be looked at again.
+    if (PLATFORMS_BY_FORMAT[r.format] && !platform) return false;
+    const saved = await saveScan({ code: r.code, format: r.format, platform, ...chosen(pick) }).catch(() => null);
+    if (!saved || "error" in saved) return false;
+    noteAdded(saved, { format: r.format, platform });
+    return true;
   }, []);
   const lookup = useCallback((code: string) => {
     const mine = ++latest.current;
@@ -228,16 +236,37 @@ export function Scanner({ covers }: { covers: boolean }) {
       show(r);
     });
   }, [show]);
+  /** Looks one up while the camera goes on to the next, so several can be on their way at once. */
+  const quickLookup = useCallback((code: string) => {
+    seen.current.add(code);
+    setTyped("");
+    setError(null);
+    start(async () => {
+      const r = await scanLookup(code).catch(() => ({ error: "The last one could not be looked up. Scan it again." }));
+      if ("error" in r) {
+        seen.current.delete(code);
+        setError(r.error);
+      } else if (!(await addAtOnce(r))) setAside((list) => [...list, r]);
+    });
+  }, [addAtOnce]);
 
   const fromCamera = useCallback(
     (code: string) => {
       if (reading.current === "cover") return false;
       const last = finished.current;
       if (last && Date.now() - last.at < 5000 && sameBox(code, last.code)) return false;
+      // The camera goes on seeing the box in front of it, and a shelf is gone through once.
+      if (quick) {
+        if ([...seen.current].some((s) => sameBox(code, s))) return false;
+        navigator.vibrate?.(60);
+        quickLookup(code);
+        // Not finished with the camera: the next box is on its way.
+        return false;
+      }
       lookup(code);
       return true;
     },
-    [lookup],
+    [lookup, quickLookup, quick],
   );
 
   const switchTo = (next: Mode) => {
@@ -274,9 +303,7 @@ export function Scanner({ covers }: { covers: boolean }) {
 
   const choosePhoto = async (file: File | undefined) => {
     if (!file) return;
-    const picture = await createImageBitmap(file).catch(() => null);
-    readCover(picture && (await toPhoto(picture, picture.width, picture.height)));
-    picture?.close();
+    readCover(await fileToPhoto(file));
   };
 
   /** From a barcode nobody knows to the cover of the same box. */
@@ -301,6 +328,7 @@ export function Scanner({ covers }: { covers: boolean }) {
     if (result?.code) finished.current = justDone(result.code);
     setResult(null);
     setChoice(null);
+    setBox(null);
     setTyped("");
     setPhoto(null);
     setScanning(true);
@@ -309,7 +337,7 @@ export function Scanner({ covers }: { covers: boolean }) {
   };
 
   const save = () => {
-    if (!result || !format || !choice) return;
+    if (!result || !format || !ready) return;
     start(async () => {
       const r = await saveScan({
         code: result.code,
@@ -317,18 +345,14 @@ export function Scanner({ covers }: { covers: boolean }) {
         platform: platformFor(format, platform),
         edition,
         photo: photo?.blob,
-        ...(choice.type === "title"
-          ? choice.candidate.titleId
-            ? { titleId: choice.candidate.titleId }
-            : { candidate: choice.candidate }
-          : { label }),
+        ...(box ? { label, box: box.map(chosen) } : choice?.type === "title" ? chosen(choice.candidate) : { label }),
       }).catch(() => ({ error: "It could not be saved. Check the connection and try again." }));
       if ("error" in r) {
         setError(r.error);
         return;
       }
       setError(null);
-      setAdded((list) => [{ name: r.name, format: copyLabel({ format, platform: platformFor(format, platform) }) }, ...list]);
+      noteAdded(r, { format, platform: platformFor(format, platform) });
       reset();
     });
   };
@@ -356,12 +380,34 @@ export function Scanner({ covers }: { covers: boolean }) {
   const formats = [...FORMATS].sort((a, b) => Number(kindOfFormat(b) === result?.kind) - Number(kindOfFormat(a) === result?.kind));
   const owned = (choice?.type === "title" && choice.candidate.owned?.length ? choice.candidate.owned : result?.alreadyOwned) ?? [];
 
-  const options = [...(result?.confirmed ?? []), ...(searched?.candidates ?? result?.candidates ?? [])].filter(
+  const options = [...(box ?? []), ...(result?.confirmed ?? []), ...(searched?.candidates ?? result?.candidates ?? [])].filter(
     (c, i, all) => all.findIndex((o) => keyOf(o) === keyOf(c)) === i,
   );
 
+  const ready = box ? box.length > 0 && Boolean(label.trim()) : choice !== null && (choice.type === "title" || Boolean(label.trim()));
+
+  /** From one title to several, filled in with the whole series when its name is known. */
+  const openBox = () =>
+    start(async () => {
+      const mine = latest.current;
+      const found = await boxLookup(search || label);
+      if (mine !== latest.current) return;
+      setBox(found?.films ?? (choice?.type === "title" ? [choice.candidate] : []));
+      if (found) setLabel(found.name);
+      setChoice(null);
+    });
+  const tick = (c: Candidate) => setBox((all) => (all!.some((b) => keyOf(b) === keyOf(c)) ? all!.filter((b) => keyOf(b) !== keyOf(c)) : [...all!, c]));
+
   return (
     <div className="flex flex-col gap-5">
+      {!result && mode === "barcode" && (
+        <label className="flex min-h-11 items-center gap-3">
+          <input type="checkbox" checked={quick} onChange={(e) => setQuick(e.target.checked)} className="size-6 accent-(--color-accent)" />
+          <span>
+            <span className="font-semibold">Quick scan.</span> <span className="text-muted">Adds what is certain by itself and keeps the rest to check at the end.</span>
+          </span>
+        </label>
+      )}
       {covers && !result && (
         <div role="group" aria-label="What to scan" className="grid grid-cols-2 gap-1 rounded-md bg-surface p-1">
           {(["barcode", "cover"] as const).map((m) => (
@@ -378,7 +424,7 @@ export function Scanner({ covers }: { covers: boolean }) {
           ))}
         </div>
       )}
-      {scanning && !pending && <Camera mode={mode} onCode={fromCamera} onPhoto={readCover} />}
+      {scanning && (quick || !pending) && <Camera mode={mode} onCode={fromCamera} onPhoto={readCover} />}
 
       {!result && !pending && mode === "cover" && (
         <label className={`${BUTTON_QUIET} cursor-pointer focus-within:outline-2 focus-within:outline-accent`}>
@@ -401,7 +447,7 @@ export function Scanner({ covers }: { covers: boolean }) {
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (typed.trim()) lookup(typed);
+            if (typed.trim()) (quick ? quickLookup : lookup)(typed.trim());
           }}
           className="flex flex-col gap-2"
         >
@@ -419,7 +465,7 @@ export function Scanner({ covers }: { covers: boolean }) {
               placeholder="883929543236"
               className={FIELD}
             />
-            <button disabled={pending} className={`${BUTTON_QUIET} shrink-0`}>
+            <button disabled={pending && !quick} className={`${BUTTON_QUIET} shrink-0`}>
               Look up
             </button>
           </div>
@@ -481,16 +527,17 @@ export function Scanner({ covers }: { covers: boolean }) {
           {result.comic === "needs_digits" && result.code && <ExtraDigits code={result.code} pending={pending} onCode={lookup} />}
 
           <fieldset className="flex min-w-0 flex-col gap-2">
-            <legend className="mb-2 font-semibold">Which title is this?</legend>
+            <legend className="mb-2 font-semibold">{box ? "What is in the box?" : "Which title is this?"}</legend>
+            {box && options.length === 0 && <p className="text-sm text-muted">Search for each one below and tick it.</p>}
             {options.map((c, i) => {
-              const on = choice?.type === "title" && keyOf(choice.candidate) === keyOf(c);
+              const on = box ? box.some((b) => keyOf(b) === keyOf(c)) : choice?.type === "title" && keyOf(choice.candidate) === keyOf(c);
               return (
                 <button
                   key={keyOf(c)}
                   ref={i === 0 ? firstChoice : undefined}
                   type="button"
                   aria-pressed={on}
-                  onClick={() => setChoice({ type: "title", candidate: c })}
+                  onClick={() => (box ? tick(c) : setChoice({ type: "title", candidate: c }))}
                   className={`flex min-h-14 items-center gap-3 rounded-md border px-2 py-1.5 text-left ${on ? "border-accent bg-raised" : "border-line-strong"}`}
                 >
                   <Poster name={c.name} url={c.posterUrl} sizes="32px" className="w-8" />
@@ -539,17 +586,34 @@ export function Scanner({ covers }: { covers: boolean }) {
             </div>
             {searched && !searched.failed && searched.candidates.length === 0 && <p className="text-sm text-muted">Nothing found for “{search}”.</p>}
 
-            <button
+            {box ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setBox(null);
+                  setChoice(null);
+                }}
+                className="min-h-11 self-start text-sm text-muted underline"
+              >
+                It is only one title
+              </button>
+            ) : (
+              <button type="button" onClick={openBox} disabled={pending} className="min-h-11 rounded-md border border-line-strong px-3 text-left">
+                {result.rawTitle && isBoxName(result.rawTitle) ? "This looks like a box set: choose what is in it" : "It is a box with several in it"}
+              </button>
+            )}
+
+            {!box && <button
               type="button"
               aria-pressed={choice?.type === "none"}
               onClick={() => setChoice({ type: "none" })}
               className={`min-h-11 rounded-md border px-3 text-left ${choice?.type === "none" ? "border-accent bg-raised" : "border-line-strong"}`}
             >
               None of these: save it with just a name
-            </button>
-            {choice?.type === "none" && (
+            </button>}
+            {(box || choice?.type === "none") && (
               <label className="flex flex-col gap-1 text-sm text-muted">
-                Name to show on the shelf
+                {box ? "Name of the box" : "Name to show on the shelf"}
                 <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={200} className={FIELD} />
               </label>
             )}
@@ -603,16 +667,40 @@ export function Scanner({ covers }: { covers: boolean }) {
             <button
               type="button"
               onClick={save}
-              disabled={pending || !format || !choice || (choice.type === "none" && !label.trim())}
+              disabled={pending || !format || !ready}
               className={`${BUTTON_PRIMARY} disabled:opacity-50 md:flex-1`}
             >
-              {pending ? "Adding…" : "Add and keep scanning"}
+              {pending ? "Working…" : box ? `Add all ${box.length || ""} and keep scanning` : "Add and keep scanning"}
             </button>
             <button type="button" onClick={reset} className={BUTTON_QUIET}>
               Skip
             </button>
           </div>
-          {(!format || !choice) && <p className="text-sm text-muted">Pick {!choice ? "the title" : ""}{!choice && !format ? " and " : ""}{!format ? "a format" : ""} to add it.</p>}
+          {(!format || !ready) && <p className="text-sm text-muted">Pick {!ready ? "the title" : ""}{!ready && !format ? " and " : ""}{!format ? "a format" : ""} to add it.</p>}
+        </section>
+      )}
+
+      {!result && (quick || !pending) && aside.length > 0 && (
+        <section aria-label="To check" className="flex flex-col gap-2">
+          <h2 className="text-lg font-bold">To check · {aside.length}</h2>
+          <ul className="divide-y divide-line border-b border-line">
+            {aside.map((r) => (
+              <li key={r.code}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAside((list) => list.filter((a) => a !== r));
+                    setScanning(false);
+                    show(r);
+                  }}
+                  className="flex min-h-12 w-full items-center justify-between gap-4 py-2 text-left"
+                >
+                  <span className="min-w-0 truncate">{r.confirmed[0]?.name ?? r.rawTitle ?? `Barcode ${r.code}`}</span>
+                  <span className="shrink-0 text-sm font-semibold text-accent">{r.alreadyOwned.length ? "Already have it" : "Check"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
 
@@ -620,10 +708,21 @@ export function Scanner({ covers }: { covers: boolean }) {
         <section aria-label="Added this session" className="flex flex-col gap-2">
           <h2 className="text-lg font-bold">Added this session · {added.length}</h2>
           <ul className="divide-y divide-line border-b border-line">
-            {added.map((a, i) => (
-              <li key={i} className="flex justify-between gap-4 py-2.5">
-                <span className="truncate">{a.name}</span>
+            {added.map((a) => (
+              <li key={a.copyId} className="flex items-center justify-between gap-4 py-1">
+                <span className="min-w-0 flex-1 truncate">{a.name}</span>
                 <span className="shrink-0 text-sm text-muted">{a.format}</span>
+                <button
+                  type="button"
+                  aria-label={`Take ${a.name} back off the shelf`}
+                  onClick={() => {
+                    setAdded((list) => list.filter((b) => b !== a));
+                    start(() => unscan(a.copyId));
+                  }}
+                  className="min-h-11 shrink-0 px-2 text-sm text-muted underline"
+                >
+                  Remove
+                </button>
               </li>
             ))}
           </ul>

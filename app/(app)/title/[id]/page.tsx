@@ -13,7 +13,7 @@ import { Tint } from "@/components/tint";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, SectionTitle, ServiceBadges, Tag, tab } from "@/components/ui";
 import type { PlayParticipant } from "@/db/schema";
 import { requireUser } from "@/lib/auth";
-import { refreshIfStale, seasonWithEpisodes } from "@/lib/catalog";
+import { refreshForPage, seasonWithEpisodes } from "@/lib/catalog";
 import { friendRatings } from "@/lib/friends";
 import { andList, weightOf, winners } from "@/lib/game-night";
 import { STATUSES, STATUS_LABELS, copyChoices, copyLabel, dateLabel, hasAired, isReading, metaLine, onServices, runtimeLabel } from "@/lib/labels";
@@ -64,8 +64,8 @@ export default async function TitlePage({ params }: PageProps<"/title/[id]">) {
   const user = await requireUser();
   let title = await getTitle((await params).id);
   if (!title) notFound();
-  // Bring in anything the source has changed since yesterday before showing it.
-  if (await refreshIfStale(title)) title = (await getTitle(title.id))!;
+  // A title nobody has opened before is read first; an older one is brought up to date behind the page.
+  if (await refreshForPage(title)) title = (await getTitle(title.id))!;
   title = await withColors(title);
 
   const [{ entry, others, where, request }, household, seasons, psPlus, plays, guests, friends] = await Promise.all([

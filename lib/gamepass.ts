@@ -18,10 +18,11 @@ export type GamePassCatalogue = Record<GamePassTier, Set<string>>;
 
 /** A catalogue smaller than this is treated as a failed fetch. */
 const MIN_PLAUSIBLE = 50;
+const TIMEOUT_MS = 10_000;
 const CACHE_MS = 12 * 60 * 60 * 1000;
 
 async function productIds(sigl: string, market: string): Promise<string[]> {
-    const res = await fetch(`https://catalog.gamepass.com/sigls/v2?id=${sigl}&language=en-us&market=${market}`, { cache: "no-store" });
+    const res = await fetch(`https://catalog.gamepass.com/sigls/v2?id=${sigl}&language=en-us&market=${market}`, { cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`Game Pass list ${res.status}`);
     const data = (await res.json()) as { id?: unknown }[];
     // The first element is list metadata; real entries have a 12-character store id.
@@ -34,7 +35,7 @@ async function productNames(ids: string[], market: string): Promise<Map<string, 
         const batch = ids.slice(i, i + 100);
         const res = await fetch(
             `https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=${batch.join(",")}&market=${market}&languages=en-us&fieldsTemplate=Details`,
-            { headers: { "MS-CV": "DGU1mcuYo0WMMp+F.1" }, cache: "no-store" },
+            { headers: { "MS-CV": "DGU1mcuYo0WMMp+F.1" }, cache: "no-store", signal: AbortSignal.timeout(TIMEOUT_MS) },
         );
         if (!res.ok) throw new Error(`Microsoft catalogue ${res.status}`);
         const data = (await res.json()) as { Products?: { ProductId?: string; LocalizedProperties?: { ProductTitle?: string }[] }[] };

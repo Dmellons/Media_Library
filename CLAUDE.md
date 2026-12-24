@@ -62,17 +62,16 @@ own notes: this Next version differs from older ones, so check
   SSH alias `github-dmellons` (see `~/.ssh/config`), which signs in as Dmellons;
   plain `git push` works. The `gh` CLI login is expired.
 
-## Where things stand (21 December 2026)
+## Where things stand (24 December 2026)
 
 Read `docs/build-plan.md` for what is built and what is next.
 
 Done:
 - Schema (`db/schema.ts`, 18 tables), the Watchlist migration, Google sign-in.
 - Round 1 of the site: shell with bottom tab bar, Tonight, Library, title pages,
-  Discover, Shelf, Settings, and the daily refresh job. Built and tested in a
-  cloud session against invented data (`scripts/dev-seed.ts`) and a stand-in
-  TMDB (`scripts/fake-tmdb.mjs`). It has NOT yet run against the real TMDB,
-  IGDB or Game Pass catalogue, or against the migrated data.
+  Discover, Shelf, Settings, and the daily refresh job. Live since 21 December
+  with the real TMDB, Game Pass and the migrated data. A cloud session has none of
+  those: it uses invented data (`scripts/dev-seed.ts`) and `scripts/fake-tmdb.mjs`.
 - Barcode scanning at `/shelf/scan` (`components/scanner.tsx`, `lib/barcode*.ts`,
   `app/scan-actions.ts`); lookups go to UPCitemdb's free tier. Tested with a fake
   camera and a stand-in lookup (`UPCITEMDB_BASE_URL`), not yet on a real phone.
@@ -92,11 +91,11 @@ Done:
   `npm run db:migrate` before restarting on this code.
 - Suggestions on Discover: "For you" from TMDB and IGDB, and "Ask for something"
   from the household's own AI server (`AI_SERVER_URL`; the box is hidden without
-  it). No migration needed. Tested against the stand-ins only, never a real model.
+  it). No migration needed. It has answered on the live site.
 - Plex sync (`lib/plex-sync.ts`, `/settings/plex`) reads the server named by
   `PLEX_SERVER_BASE_URL` and `PLEX_TOKEN`. Needs migration `0004_plex_syncs`: run
-  `npm run db:migrate` before restarting on this code. Tested against
-  `scripts/fake-plex.mjs` only, not yet the real server.
+  `npm run db:migrate` before restarting on this code. The real
+  server syncs every morning; `scripts/fake-plex.mjs` stands in for it elsewhere.
   A title on Plex lists it first under "Streaming on" (`PLEX_SERVICE` in
   `lib/queries.ts`); TMDB's own "Plex" is shown as "Plex free channels".
   Tonight lists what was added in the last 30 days (`newOnPlex` in `lib/queries.ts`),
@@ -110,8 +109,8 @@ Done:
 - The read API for Jarvis is `GET /api/read/watchlist` (`lib/read-api.ts`,
   `docs/read-api.md`), in the format of Watchlist's own so Jarvis needs only a
   new address and `READ_API_TOKEN`. No migration. Do not rename or remove its
-  fields. Tested on invented data with the client code from Watchlist's
-  `docs/jarvis-handover.md`, not yet with Jarvis itself.
+  fields. Jarvis has used it since
+  22 December.
 - Getting around on a phone: the tab bar has Search in the middle
   (`components/search.tsx`), which finds the person's own titles as they type
   (`GET /api/find`, `findTitles` in `lib/queries.ts`) and hands anything else to
@@ -194,9 +193,17 @@ Done:
 - `npm run test:db` checks the privacy rules, Undo and Up next against a real Postgres.
   It needs `TEST_DATABASE_URL`, a server where it may create and drop databases of its own.
 
+- A title page shows what is saved and reads its source again behind the page
+  (`refreshForPage` in `lib/catalog.ts`); only a title never read before is waited for.
+  Every request to an outside service has a time limit: keep it so. The daily job also
+  reads video games, 150 a run and each once a week, and its report says when it ran.
+- The app can be put on a phone's home screen (`app/manifest.ts`, `public/icons`).
+  Loading and error screens are `app/(app)/loading.tsx` and `error.tsx`.
+- `.github/workflows/check.yml` runs the type check, lint, both sets of tests and a
+  build on every pull request. `npm run typecheck` writes Next's route types first;
+  a bare `tsc` in a fresh checkout fails without them.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.
 - PS Plus has no official catalogue feed; the source is undecided (see `docs/plan.md`).
-- Sign-ups are open to any Google account (`SIGNUPS=closed` in `.env` makes it
-  invite-only). David has not said which he wants.

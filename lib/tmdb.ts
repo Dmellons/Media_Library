@@ -6,6 +6,8 @@ import type { Similar } from "./taste";
 
 // TMDB_BASE_URL exists so tests can point the client at a local stand-in.
 const BASE = process.env.TMDB_BASE_URL || "https://api.themoviedb.org/3";
+/** A page may be waiting, and TMDB normally answers well within a second. */
+const TIMEOUT_MS = 8000;
 const IMG = "https://image.tmdb.org/t/p";
 
 async function tmdb<T>(path: string): Promise<T> {
@@ -14,6 +16,7 @@ async function tmdb<T>(path: string): Promise<T> {
     const res = await fetch(`${BASE}${path}`, {
         headers: { accept: "application/json", Authorization: `Bearer ${token}` },
         cache: "no-store",
+        signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`TMDB ${res.status} for ${path.split("?")[0]}`);
     return res.json() as Promise<T>;

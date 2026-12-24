@@ -1,14 +1,12 @@
 "use client";
 // Tonight's pick, large, and everything else that is ready to start, sorted by
-// how long it takes. Pressing a title in the lists makes it the pick, and the
-// page takes the colour of its poster.
+// how long it takes. Pressing a title in the lists makes it the pick.
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { setStatus } from "@/app/actions";
 import type { Slot } from "@/lib/tonight";
 import { Poster } from "./poster";
 import { Submit } from "./submit";
-import { Tint } from "./tint";
 import { BUTTON_PRIMARY, BUTTON_QUIET, tab } from "./ui";
 
 export type Pick = {
@@ -20,7 +18,6 @@ export type Pick = {
   /** A board game's box at full size. */
   fullUrl?: string;
   square: boolean;
-  color: string;
   where: string | null;
   length: string | null;
 };
@@ -48,7 +45,7 @@ export function TonightPicks({ groups, first, children }: { groups: PickGroup[];
   };
 
   return (
-    <Tint color={pick.color}>
+    <>
       <div role="group" aria-label="How long have you got" className="-mx-4 flex gap-5 overflow-x-auto px-4 [scrollbar-width:none] md:hidden">
         {groups.map((g) => (
           <button key={g.slot} type="button" aria-pressed={g === group} onClick={() => setChosen(g.picks[0].id)} className={tab(g === group)}>
@@ -115,7 +112,7 @@ export function TonightPicks({ groups, first, children }: { groups: PickGroup[];
         })}
       </div>
       {children}
-    </Tint>
+    </>
   );
 }
 

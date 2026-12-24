@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Poster } from "@/components/poster";
 import { BUTTON_QUIET, Chip, ChipRow, Empty, FIELD, PageTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
-import { KIND_LABELS, SCOPES, STATUS_LABELS, metaLine, type Kind, type Scope } from "@/lib/labels";
+import { KIND_LABELS, SCOPES, STATUS_LABELS, type Kind, type Scope } from "@/lib/labels";
 import { LIBRARY_PAGE, libraryCounts, libraryRows, whereLine, type LibrarySort } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Library" };
@@ -92,26 +92,36 @@ export default async function Library({ searchParams }: PageProps<"/library">) {
           </Link>
         </Empty>
       ) : (
-        <ul className="divide-y divide-line border-t-[3px] border-ink lg:grid lg:grid-cols-2 lg:gap-x-10 lg:divide-y-0">
+        <ul className="grid grid-cols-3 gap-x-3 gap-y-6 border-t-[3px] border-ink pt-5 sm:grid-cols-4 md:grid-cols-5 md:gap-x-5 md:gap-y-8 lg:grid-cols-7">
           {rows.slice(0, shown).map((r) => {
             const where = whereLine(r.where);
-            const progress = r.kind === "tv" && r.season ? ` · S${r.season}${r.episode ? ` E${r.episode}` : ""}` : "";
+            const progress = r.kind === "tv" && r.season ? `S${r.season}${r.episode ? ` E${r.episode}` : ""}` : null;
             return (
-              <li key={r.id} className="min-w-0 lg:border-b lg:border-line">
-                <Link href={`/title/${r.id}`} className="flex min-h-[84px] items-center gap-4 py-2.5">
-                                    <div className="min-w-0 flex-1">
-                    <div className="truncate text-xl leading-tight font-extrabold tracking-tight">
-                      {r.name}
-                      {r.isFavorite && <span className="text-accent"> ★<span className="sr-only"> favourite</span></span>}
-                    </div>
-                    <div className="truncate text-[15px] text-muted">
-                      {metaLine(r)}
-                      {progress}
-                    </div>
-                    {where && <div className="truncate text-[15px] text-ink-soft">{where}</div>}
+              <li key={r.id} className="min-w-0">
+                <Link href={`/title/${r.id}`} className="block">
+                  <div className="relative">
+                    <Poster name={r.name} url={r.posterUrl} fullUrl={r.details.imageUrl} sizes="(min-width: 1024px) 160px, (min-width: 640px) 22vw, 31vw" className="w-full rounded-md!" />
+                    {(r.rating || r.isFavorite) && (
+                      <div className="absolute right-1.5 bottom-1.5 rounded bg-black/80 px-1.5 py-0.5 text-sm font-bold text-ink">
+                        {r.isFavorite && (
+                          <span className="text-accent">
+                            ★<span className="sr-only"> Favourite. </span>
+                          </span>
+                        )}
+                        {r.isFavorite && r.rating && " "}
+                        {r.rating && (
+                          <>
+                            <span className="sr-only">Rated </span>
+                            {r.rating}
+                            <span className="sr-only"> out of 10.</span>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
-                  {r.rating && <div className="shrink-0 text-[15px] font-bold text-ink-soft">{r.rating} / 10</div>}
-                  <Poster name={r.name} url={r.posterUrl} sizes="44px" className="w-11" />
+                  <div className="mt-2 line-clamp-2 text-base leading-tight font-extrabold tracking-tight break-words">{r.name}</div>
+                  <div className="mt-0.5 truncate text-sm text-muted">{[progress, r.year, KIND_LABELS[r.kind]].filter(Boolean).join(" · ")}</div>
+                  {where && <div className="line-clamp-2 text-sm leading-snug text-ink-soft">{where}</div>}
                 </Link>
               </li>
             );

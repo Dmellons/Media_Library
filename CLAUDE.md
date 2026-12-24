@@ -158,8 +158,9 @@ Done:
 
 - The dark "shelf" design, chosen by David: heavy Libre Franklin headings, thin
   rules, underlined tabs (`tab`) rather than pills, one dark theme (tokens in
-  `app/globals.css`). Tonight and title pages take their colour from the poster
-  (`lib/palette.ts`, `components/tint.tsx`); the server reads it from the smallest
+  `app/globals.css`). The Library is a grid of covers. Title and season pages
+  take their colour from the poster (`lib/palette.ts`, `components/tint.tsx`), but
+  Tonight does not: David disliked it there. The server reads it from the smallest
   poster once and saves it (`lib/poster-colors.ts`, `titles.poster_colors`). The
   Shelf stands everything on planks (`components/bookcase.tsx`) with drawn spines
   (`lib/spine.ts`); pressing one pulls it out, and `/shelf?pull=<title id>` does so

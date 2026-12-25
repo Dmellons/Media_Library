@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeFilter, matching, readFilter, readPicks, type AskFilter, type AskRow } from "./ask";
+import { describeFilter, filterFormat, filterPrompt, matching, readFilter, readPicks, SHORTLIST, type AskFilter, type AskRow } from "./ask";
 import { moodsOf, parseMoods } from "./moods";
 import { Turns } from "./turns";
 
@@ -59,6 +59,35 @@ test("an order asked for is kept, and accents do not matter in names", () => {
 test("picks that are not on the list, or repeat, are dropped", () => {
     assert.deepEqual(readPicks({ picks: [{ number: 2, reason: " Short \n one. " }, { number: 9, reason: "x" }, { number: 2, reason: "again" }, { number: 0 }, null, { number: 1 }] }, 3), [{ at: 1, reason: "Short one." }, { at: 0, reason: null }]);
     assert.deepEqual(readPicks(null, 3), []);
+});
+
+test("what it is like is not also its name", () => {
+    const like = (f: Record<string, unknown>) => { const got = readFilter(f, GENRES)!; return [got.like, got.name]; };
+    assert.deepEqual(like({ like: " Severance ", name: "severance" }), ["Severance", ""]);
+    assert.deepEqual(like({ like: "Dune", name: "Herbert" }), ["Dune", "Herbert"]);
+    assert.deepEqual(like({ name: "Dune" }), ["", "Dune"]);
+});
+
+test("the model is asked about meaning only where titles can be compared", () => {
+    assert.ok(!("like" in filterFormat(GENRES).schema.properties) && !/like:/.test(filterPrompt(GENRES, 2026)));
+    assert.ok(filterFormat(GENRES, true).schema.required.includes("about") && /like:/.test(filterPrompt(GENRES, 2026, true)));
+});
+
+test("closest in meaning comes first, and a difference asked for moves it but excludes nothing", () => {
+    const rows = [row("Far", { moods: ["funny"] }), row("Near and dark", { moods: ["dark"] }), row("Near and funny", { moods: ["funny"] }), row("Never read", { moods: ["funny"] })];
+    const closeness = new Map([["Far", 0.1], ["Near and dark", 0.52], ["Near and funny", 0.5]]);
+    const got = (f: Partial<AskFilter>) => matching(rows, filter(f), closeness).map((r) => r.name);
+    assert.deepEqual(got({ like: "X" }), ["Near and dark", "Near and funny", "Far"]);
+    assert.deepEqual(got({ like: "X", moods: ["funny", "cozy"] }), ["Near and funny", "Near and dark", "Far"]);
+    // Without a title to compare with, a mood is still a condition.
+    assert.deepEqual(got({ about: "x", moods: ["funny"] }), ["Near and funny", "Far"]);
+});
+
+test("the newest of the closest is not the newest of everything", () => {
+    const rows = Array.from({ length: SHORTLIST + 10 }, (_, i) => row(`${i}`, { year: 1950 + i }));
+    const closeness = new Map(rows.map((r, i) => [r.id, -i / 100]));
+    const got = matching(rows, filter({ about: "x", sort: "newest" }), closeness);
+    assert.deepEqual([got.length, got[0].name], [SHORTLIST, `${SHORTLIST - 1}`]);
 });
 
 test("the filter reads back as words", () => {

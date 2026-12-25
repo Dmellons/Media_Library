@@ -467,6 +467,17 @@ export const copies = pgTable(
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => "bytea" });
 
+/** What a title is about, as the embedding model's numbers (lib/meanings.ts). Derived, so it can be emptied and is filled again. */
+export const titleMeanings = pgTable("title_meanings", {
+    titleId: uuid("title_id").primaryKey().references(() => titles.id, { onDelete: "cascade" }),
+    /** Vectors of different models cannot be compared. */
+    model: text("model").notNull(),
+    /** A hash of the model and the text it read, to see when either has changed. */
+    readAs: text("read_as").notNull(),
+    /** 32-bit floats, scaled to length 1. */
+    vector: bytea("vector").notNull(),
+});
+
 /** Something the household owns that is not a title to watch, play or read: a guitar, an amplifier, a camera. */
 export const things = pgTable(
     "things",

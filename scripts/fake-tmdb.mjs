@@ -4,6 +4,7 @@
 // run the app with TMDB_BASE_URL=http://localhost:4010/3, any
 // TMDB_READ_ACCESS_TOKEN, IGDB_BASE_URL=http://localhost:4010/igdb, any
 // IGDB_CLIENT_ID and IGDB_CLIENT_SECRET, AI_SERVER_URL=http://localhost:4010/ai,
+// EMBED_SERVER_URL=http://localhost:4010/embed,
 // OMDB_BASE_URL=http://localhost:4010/omdb, any OMDB_API_KEY, and
 // UPCITEMDB_BASE_URL=http://localhost:4010. For importing games, also
 // STEAM_BASE_URL=http://localhost:4010/steam with any STEAM_API_KEY (profiles:
@@ -267,6 +268,20 @@ createServer(async (req, res) => {
         return json({ count: found.length, next: null, results: found });
     }
     if (url.pathname === "/ai/v1/models") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "stand-in-model" }] }));
+    // The embedding model: a text's "meaning" is the words in it, counted into 256 places.
+    if (url.pathname === "/embed/v1/models") return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: [{ id: "stand-in-embedder" }] }));
+    if (url.pathname === "/embed/v1/embeddings") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const { input } = JSON.parse(body);
+        console.log(`--- embeddings: ${input.length} texts`);
+        const embedding = (text) => {
+            const v = Array(256).fill(0.01);
+            for (const word of text.toLowerCase().match(/\p{L}{4,}/gu) ?? []) v[[...word].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 256, 7)]++;
+            return v;
+        };
+        return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ data: input.map((text, index) => ({ index, embedding: embedding(text) })) }));
+    }
     if (url.pathname === "/ai/v1/chat/completions") {
         let body = "";
         for await (const chunk of req) body += chunk;
@@ -297,9 +312,9 @@ createServer(async (req, res) => {
             await new Promise((done) => setTimeout(done, 800));
             return reply({
                 kinds: has(/board game/i) ? ["board_game"] : has(/film|movie/i) ? ["movie"] : has(/show/i) ? ["tv"] : [],
-                genres: [], moods: ["funny", "tense", "sad", "epic"].filter((m) => has(new RegExp(m, "i"))), attention: null,
+                genres: [], moods: ["funny", "tense", "sad", "epic"].filter((m) => has(new RegExp(m === "funny" ? "funny|lighter" : m, "i"))), attention: null,
                 min_minutes: null, max_minutes: has(/short/i) ? 100 : has(/under an hour/i) ? 60 : null, players: has(/four/i) ? 4 : null,
-                have: has(/own/i) ? "own" : "now", seen: "no", from_year: null, to_year: null, loved: false, name: "", together: has(/\bus\b/i), sort: has(/newest/i) ? "newest" : "fit",
+                have: has(/own/i) ? "own" : "now", seen: "no", from_year: null, to_year: null, loved: false, name: "", like: user.content.match(/like (?:the show |the film )?(.+?)(?:,? but .*)?[.?]?$/i)?.[1] ?? "", about: user.content.match(/about (.+?)[.?]?$/i)?.[1] ?? "", together: has(/\bus\b/i), sort: has(/newest/i) ? "newest" : "fit",
             });
         }
         // What happened: "finished X", "watched X" and "won at X", joined by "and".

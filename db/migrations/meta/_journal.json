@@ -99,6 +99,13 @@
       "when": 1798143795531,
       "tag": "0013_bgg_import_and_rulebooks",
       "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798201486717,
+      "tag": "0014_title_meanings",
+      "breakpoints": true
     }
   ]
 }

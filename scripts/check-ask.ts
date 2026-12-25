@@ -1,6 +1,6 @@
 // scripts/check-ask.ts — puts known questions to the AI server and says which it
 // read right. Run it after loading another model or changing a prompt. It needs
-// only AI_SERVER_URL, and changes nothing.
+// only AI_SERVER_URL (and EMBED_SERVER_URL for search by meaning), and changes nothing.
 //
 //   npm run ask:check
 import { askModel } from "../lib/ai";
@@ -9,6 +9,8 @@ import { MOOD_FORMAT, MOOD_PROMPT, moodQuestion, parseMoods, type Mood } from ".
 import { HAPPENED_FORMAT, happenedPrompt, readHappened, type Happening } from "../lib/happened";
 import { readRecap, RECAP_FORMAT, RECAP_PROMPT } from "../lib/recap";
 import { readRulesAnswer, RULES_FORMAT, RULES_PROMPT, rulesQuestion, type BookPage, type RulesAnswer } from "../lib/rules";
+import { closenessTo } from "../lib/meaning";
+import { compareTexts, meaningConfigured } from "../lib/meanings";
 import { readJson } from "../lib/read-json";
 
 const GENRES = ["Action", "Adventure", "Animation", "Comedy", "Crime", "Documentary", "Drama", "Family", "Fantasy", "Horror", "Mystery", "Party Game", "Role-playing (RPG)", "Romance", "Science Fiction", "Strategy", "Thriller"];
@@ -27,6 +29,21 @@ const QUESTIONS: [string, Record<string, Rule>][] = [
     ["My favourite games", { games: (f) => f.kinds.includes("video_game"), loved: (f) => f.loved, "not only unseen": (f) => f.seen !== "no" }],
     ["Anything", { "no conditions": (f) => f.kinds.length + f.genres.length + f.moods.length === 0 && f.maxMinutes === null }],
 ];
+
+/** Asked only with EMBED_SERVER_URL set, as in the app. */
+const BY_MEANING: typeof QUESTIONS = [
+    ["Something like Severance but lighter", { like: (f) => /^severance$/i.test(f.like), "not its name": (f) => f.name === "", lighter: (f) => f.moods.some((m) => m === "funny" || m === "uplifting" || m === "cozy"), "nothing dark": (f) => !f.moods.includes("dark"), "no kind": (f) => f.kinds.length === 0 }],
+    ["A film about somebody lost at sea", { films: (f) => f.kinds.join() === "movie", about: (f) => /sea/i.test(f.about), "like nothing": (f) => f.like === "" }],
+    ["A board game similar to Catan for three", { like: (f) => /^catan$/i.test(f.like), "board games": (f) => f.kinds.join() === "board_game", three: (f) => f.players === 3 }],
+];
+/** Invented stories, and which one each search must find first. */
+const STORIES = [
+    { name: "The Long Swim", overview: "After her boat goes down in a storm, a sailor drifts for weeks on a raft, far from any coast." },
+    { name: "Second Shift", overview: "Employees of a strange company cannot recall at home what they did at work, and begin to ask why." },
+    { name: "Crust", overview: "A baker enters a village cake contest against her own mother." },
+    { name: "Vault Nine", overview: "Six thieves have one night to empty the safest bank in Europe." },
+];
+const SEARCHES: [string, string][] = [["somebody lost at sea", "The Long Swim"], ["robbing a bank", "Vault Nine"], ["office workers with missing memories", "Second Shift"], ["cooking", "Crust"]];
 
 const MOODS: [Parameters<typeof moodQuestion>[0], Mood][] = [
     [{ kind: "movie", name: "Airplane!", year: 1980, genres: ["Comedy"], overview: "A nervous former pilot must land a plane after the crew fall ill." }, "funny"],
@@ -67,14 +84,26 @@ const STORY = "Season 1, episode 1: Mara takes over her late father's lighthouse
 
 async function main() {
     if (!process.env.AI_SERVER_URL) throw new Error("AI_SERVER_URL is not set in .env.");
-    const prompt = filterPrompt(GENRES, new Date().getFullYear());
+    const byMeaning = meaningConfigured();
+    if (!byMeaning) console.log("EMBED_SERVER_URL is not set, so search by meaning is not checked.");
+    const prompt = filterPrompt(GENRES, new Date().getFullYear(), byMeaning);
+    const questions = [...QUESTIONS, ...(byMeaning ? BY_MEANING : [])];
     let wrong = 0;
-    for (const [question, rules] of QUESTIONS) {
+    for (const [question, rules] of questions) {
         await timed(question, async () => {
-            const f = readFilter(readJson(await askModel(prompt, question, { format: filterFormat(GENRES), maxTokens: 400, temperature: 0 })), GENRES);
+            const f = readFilter(readJson(await askModel(prompt, question, { format: filterFormat(GENRES, byMeaning), maxTokens: 400, temperature: 0 })), GENRES);
             const missed = f ? Object.entries(rules).filter(([, rule]) => !rule(f)).map(([name]) => name) : ["everything"];
             if (missed.length > 0) wrong++;
             return missed.length > 0 ? `MISSED ${missed.join(", ")} in ${JSON.stringify(f)}` : "right";
+        });
+    }
+    const searches = byMeaning ? SEARCHES : [];
+    for (const [words, right] of searches) {
+        await timed(`Meaning: ${words}`, async () => {
+            const { looked, titles } = await compareTexts(words, STORIES);
+            const best = [...closenessTo([looked], new Map(titles.map((v, i) => [STORIES[i].name, v])))].sort((a, b) => b[1] - a[1]);
+            if (best[0]?.[0] !== right) wrong++;
+            return `${best[0]?.[0] === right ? "right" : `MISSED ${right}`}, ${best.map(([name, n]) => `${name} ${n.toFixed(2)}`).join(", ")}`;
         });
     }
     for (const [said, right] of HAPPENED) {
@@ -112,7 +141,7 @@ async function main() {
         if (rows[picks[0]?.at]?.name !== "Airplane!") wrong++;
         return picks.map((p) => `${rows[p.at].name} (${p.reason})`).join("; ") || "nothing";
     });
-    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${QUESTIONS.length + HAPPENED.length + MOODS.length + RULES.length + 2} were not right.`);
+    console.log(wrong === 0 ? "\nAll right." : `\n${wrong} of ${questions.length + searches.length + HAPPENED.length + MOODS.length + RULES.length + 2} were not right.`);
     if (wrong > 0) process.exitCode = 1;
 }
 

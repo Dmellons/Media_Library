@@ -13,12 +13,14 @@ import { aiConfigured } from "@/lib/ai";
 import { askLibrary, pickCards } from "@/lib/ask-library";
 import { requireUser, type CurrentUser } from "@/lib/auth";
 import { metaLine, STATUS_LABELS } from "@/lib/labels";
+import { meaningConfigured } from "@/lib/meanings";
 import { whereLine } from "@/lib/queries";
 import { ASK_LENGTH } from "@/lib/taste";
 
 export const metadata: Metadata = { title: "Ask" };
 
 const EXAMPLES = ["Something short and funny for tonight", "A board game for four in under an hour", "Films we own that we haven't watched", "A tense show to concentrate on"];
+const BY_MEANING = ["Something like Severance but lighter", "A story about somebody starting over"];
 
 const askUrl = (q: string) => `/ask?${new URLSearchParams({ q })}`;
 
@@ -62,7 +64,7 @@ async function Answered({ user, question }: { user: CurrentUser; question: strin
           </li>
         ))}
       </ul>
-      {answer.fits > cards.length && cards.length > 0 && <p className="text-sm text-muted">Chosen from {answer.fits} that fit.</p>}
+      {answer.fits > cards.length && cards.length > 0 && <p className="text-sm text-muted">{answer.closest ? `Chosen from the ${answer.fits} closest.` : `Chosen from ${answer.fits} that fit.`}</p>}
       {cards.some((c) => c.kind === "board_game") && <PoweredByBgg />}
       <form action={askSuggestions}>
         <input type="hidden" name="prompt" value={question} />
@@ -91,7 +93,7 @@ export default async function Ask({ searchParams }: PageProps<"/ask">) {
         <section className="flex flex-col">
           <p className="text-muted">It looks through what you track, and what your household owns or has on Plex.</p>
           <ul className="mt-2 divide-y divide-line">
-            {EXAMPLES.map((q) => (
+            {[...(meaningConfigured() ? BY_MEANING : []), ...EXAMPLES].map((q) => (
               <li key={q}>
                 {/* Not read ahead: every one of these is a question to the AI server. */}
                 <Link href={askUrl(q)} prefetch={false} className="flex min-h-12 items-center py-2 font-semibold text-accent">

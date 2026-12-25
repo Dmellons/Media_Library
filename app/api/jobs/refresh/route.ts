@@ -4,6 +4,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { after, NextRequest, NextResponse } from "next/server";
 import { runDailyRefresh } from "@/lib/catalog";
+import { readMeanings } from "@/lib/meanings";
 import { labelMoods } from "@/lib/mood-labels";
 
 // One run at a time; a second call while one is going is turned away.
@@ -24,6 +25,8 @@ export async function POST(req: NextRequest) {
         const report = await runDailyRefresh(limit);
         // The first night has a whole library to label, far longer than the caller waits.
         after(async () => {
+            const read = await readMeanings().catch((error) => console.error("Could not read what titles are about:", error));
+            if (read) console.log(`Read what ${read} titles are about.`);
             const labelled = await labelMoods();
             if (labelled) console.log(`Labelled ${labelled} titles by mood.`);
         });

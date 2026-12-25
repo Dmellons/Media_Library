@@ -4,17 +4,15 @@ import "server-only";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import { askModel } from "./ai";
-import { describeFilter, filterFormat, filterPrompt, matching, PICK_FORMAT, PICK_PROMPT, pickLine, PICKS, readFilter, readPicks, type AskRow } from "./ask";
+import { describeFilter, filterFormat, filterPrompt, matching, PICK_FORMAT, PICK_PROMPT, pickLine, PICKS, readFilter, readPicks, SHORTLIST, type AskRow } from "./ask";
 import type { CurrentUser } from "./auth";
 import type { Status } from "./labels";
+import { meaningConfigured, meaningFor } from "./meanings";
 import { moodsOf } from "./moods";
 import { availableNow, whereFor, type Where } from "./queries";
 import { readJson } from "./read-json";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
-
-/** How many of the matches the model chooses from. */
-const SHORTLIST = 30;
 
 type LibraryRow = AskRow & { overview: string | null; posterUrl: string | null; where: Where };
 
@@ -52,28 +50,36 @@ export type Answer = {
     understood: string[];
     /** How many titles fit, before choosing among them. */
     fits: number;
+    /** They are the closest in meaning, rather than everything that fits. */
+    closest: boolean;
     picks: { id: string; reason: string | null }[];
 };
 
 async function answer(viewer: Viewer, question: string): Promise<Answer> {
     const library = await wholeLibrary(viewer);
     const genres = [...new Set(library.flatMap((r) => r.genres))].sort();
-    const filter = readFilter(readJson(await askModel(filterPrompt(genres, new Date().getFullYear()), question, { format: filterFormat(genres), maxTokens: 400, temperature: 0 })), genres);
+    const byMeaning = meaningConfigured();
+    const filter = readFilter(readJson(await askModel(filterPrompt(genres, new Date().getFullYear(), byMeaning), question, { format: filterFormat(genres, byMeaning), maxTokens: 400, temperature: 0 })), genres);
     if (!filter) throw new Error("The AI server's reading of a question made no sense");
 
-    const found = matching(library, filter);
-    const understood = describeFilter(filter);
+    const meaning = await meaningFor(filter, library);
+    const found = matching(library, filter, meaning?.closeness);
+    const anchor = meaning?.anchor;
+    // The title as it was found, so that a wrong one shows.
+    const understood = describeFilter(anchor ? { ...filter, like: `${anchor.name}${anchor.year ? ` (${anchor.year})` : ""}` } : filter);
+    const result = { understood, fits: found.length, closest: meaning !== null };
     const shortlist = found.slice(0, SHORTLIST);
+    const compared = anchor?.overview ? `\n${anchor.name}, which they compare with, is: ${anchor.overview.replace(/\s+/g, " ").slice(0, 400)}` : "";
     const asIs = shortlist.slice(0, PICKS).map((r) => ({ id: r.id, reason: null }));
     // An order that was asked for is the answer; one match needs no choosing.
-    if (filter.sort !== "fit" || shortlist.length < 2) return { understood, fits: found.length, picks: asIs };
+    if (filter.sort !== "fit" || shortlist.length < 2) return { ...result, picks: asIs };
     try {
-        const reply = await askModel(PICK_PROMPT, `They asked: ${question}\n\n${shortlist.map(pickLine).join("\n")}`, { format: PICK_FORMAT, maxTokens: 700, temperature: 0.3 });
+        const reply = await askModel(PICK_PROMPT, `They asked: ${question}${compared}\n\n${shortlist.map(pickLine).join("\n")}`, { format: PICK_FORMAT, maxTokens: 700, temperature: 0.3 });
         const picks = readPicks(readJson(reply), shortlist.length).map(({ at, reason }) => ({ id: shortlist[at].id, reason }));
-        return { understood, fits: found.length, picks: picks.length > 0 ? picks : asIs };
+        return { ...result, picks: picks.length > 0 ? picks : asIs };
     } catch (error) {
         console.error("Could not choose among the matches:", error);
-        return { understood, fits: found.length, picks: asIs };
+        return { ...result, picks: asIs };
     }
 }
 

@@ -12,6 +12,9 @@ const MOST = 2000;
 /** The server is off, or the model cannot do it: no use asking about the rest. */
 const GIVE_UP_AFTER = 5;
 
+/** Somebody tracks it or owns it, or it is on Plex. For a query on titles. */
+export const heldBySomebody = sql`(exists (select 1 from ${schema.entries} e where e.title_id = ${schema.titles.id}) or exists (select 1 from ${schema.copies} c where c.title_id = ${schema.titles.id}) or exists (select 1 from ${schema.plexItems} p where p.title_id = ${schema.titles.id}))`;
+
 let running = false;
 
 /** Labels what people track, own or have on Plex and has no labels yet. Returns how many it labelled. */
@@ -29,7 +32,7 @@ export async function labelMoods(most = MOST): Promise<number> {
                 isNotNull(t.overview),
                 ne(t.overview, ""),
                 sql`coalesce((${t.moods} ->> 'version')::int, 0) < ${MOOD_VERSION}`,
-                sql`(exists (select 1 from ${schema.entries} e where e.title_id = ${t.id}) or exists (select 1 from ${schema.copies} c where c.title_id = ${t.id}) or exists (select 1 from ${schema.plexItems} p where p.title_id = ${t.id}))`,
+                heldBySomebody,
             ))
             // What somebody plans to watch is what Tonight shows, so it comes first.
             .orderBy(sql`exists (select 1 from ${schema.entries} e where e.title_id = ${t.id} and e.status = 'queued') desc`, t.createdAt)

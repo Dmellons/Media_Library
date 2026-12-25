@@ -11,6 +11,7 @@ import { alertsConfigured } from "@/lib/alerts";
 import { requireUser } from "@/lib/auth";
 import { ensureGameSubscriptions } from "@/lib/catalog";
 import { agoLabel } from "@/lib/labels";
+import { meaningConfigured, meaningStatus } from "@/lib/meanings";
 import { getHousehold, PLEX_SERVICE, serviceChoices } from "@/lib/queries";
 
 export const metadata: Metadata = { title: "Settings" };
@@ -27,6 +28,22 @@ async function AiServer() {
         "Not answering just now. Asking, cover photos and mood labels wait until it is back."
       )}
       {last && ` Last asked ${agoLabel(last.at)}: ${last.ok ? `it took ${(last.ms / 1000).toFixed(1)} seconds` : "it failed"}.`}
+    </p>
+  );
+}
+
+async function SearchByMeaning() {
+  if (!meaningConfigured()) return <p className="text-muted">Search by meaning is off. It needs a second, small model at EMBED_SERVER_URL.</p>;
+  const { model, read, of } = await meaningStatus();
+  return (
+    <p className="text-muted">
+      {model ? (
+        <>
+          Search by meaning is on, with <span className="break-all text-ink">{model}</span>. It has read {read} of {of} titles{read < of && ", and reads the rest overnight"}.
+        </>
+      ) : (
+        "The model for search by meaning is not answering just now. Questions still work, without it."
+      )}
     </p>
   );
 }
@@ -175,6 +192,9 @@ export default async function Settings({ searchParams }: PageProps<"/settings">)
           <SectionTitle>AI server</SectionTitle>
           <Suspense fallback={<p className="text-muted">Checking…</p>}>
             <AiServer />
+          </Suspense>
+          <Suspense fallback={null}>
+            <SearchByMeaning />
           </Suspense>
         </section>
       )}

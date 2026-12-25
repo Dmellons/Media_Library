@@ -267,7 +267,15 @@ Done:
   `lib/write-request.ts`, `docs/read-api.md`), for the default user only. Off until `WRITE_API_TOKEN`
   is in `.env`; it must differ from `READ_API_TOKEN`. It never removes anything or moves a show back.
 - The site's buttons and Jarvis share `lib/entries.ts` for changes of status and progress.
-- Search by meaning was planned but not built: the AI server gives no embeddings (501) and web1's Postgres has no pgvector.
+
+- Search by meaning in Ask (`lib/meaning.ts`, `lib/meanings.ts`): the filter gains `like` (a title to compare
+  with, looked up in the library, then the app, then TMDB) and `about` (a story in words). A second llama-server with
+  a small embedding model at `EMBED_SERVER_URL` turns descriptions into vectors, kept in `title_meanings` and
+  compared by the app, so Postgres needs no pgvector. Off, and the filter prompt unchanged, without that address;
+  setup is in `deploy/README.md`. Titles are read after the daily refresh, and again when the description or the model
+  changes. A title with no description is never found this way. Next to `like`, moods only move titles up or down.
+  Needs migration `0014_title_meanings`: run `npm run db:migrate` before restarting on this code. Tested with
+  a small real model (all-MiniLM-L6-v2) and a stand-in chat model, not yet with EmbeddingGemma or the real AI server.
 
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists

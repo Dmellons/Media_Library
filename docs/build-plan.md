@@ -109,6 +109,12 @@ Decisions made while building, easy to change:
    when it cannot. Still to do: progress by page, a series as one group, and
    books in the suggestions.
 
+9. **Search by meaning: built** (`lib/meaning.ts`, `lib/meanings.ts`), in Ask:
+   "something like Severance but lighter", "a story about somebody starting over".
+   Off until a small embedding model runs beside the chat model and
+   `EMBED_SERVER_URL` points to it (`deploy/README.md`). The database needs no
+   extension. Still to do: "more like this" on a title page.
+
 ## Waiting on David
 
 The review of 24 December 2026 set out six stages of further work; David asked for all of them.

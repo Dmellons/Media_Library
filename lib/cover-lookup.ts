@@ -8,6 +8,8 @@ import { askModel, CannotSeeError } from "./ai";
 import type { CurrentUser } from "./auth";
 import { candidatesFor, withOwned, type Candidate, type Candidates, type ScanResult } from "./barcode-lookup";
 import { clearMatch, COVER_PROMPT, coverName, coverQueries, parseCover, type CoverReading } from "./cover";
+import { readBox, saysLego } from "./lego";
+import { findLegoBox } from "./lego-sets";
 import { metronConfigured } from "./metron";
 
 /** Finds the titles a reading may be of, the clear one first, each with the copies the household has. */
@@ -35,6 +37,13 @@ export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: 
                     : "The AI server could not be reached. Try again in a moment, or scan the barcode instead.",
         };
     }
+    const box = saysLego(answer) ? readBox(answer) : null;
+    if (box) {
+        const lego = await findLegoBox(user, box);
+        const rawTitle = [box.name, box.number].filter(Boolean).join(" ");
+        const none = { lookupFailed: false, format: null, platform: null, edition: "", confirmed: [], candidates: [], clear: false, searchFailed: false, comic: null, alreadyOwned: [] };
+        return { ...none, from: "cover", code: null, rawTitle, kind: "screen", query: box.name, lego };
+    }
     const reading = parseCover(answer);
     if (reading === null) console.error("The AI server's reading of a cover made no sense:", answer.slice(0, 500));
     if (reading === null || reading === "nothing") {
@@ -57,6 +66,7 @@ export async function lookupCover(user: Pick<CurrentUser, "householdId">, jpeg: 
         clear: match !== null,
         searchFailed: failed,
         comic: reading.format === "comic_issue" && !metronConfigured() ? "needs_metron" : null,
+        lego: null,
         alreadyOwned: [],
     };
 }

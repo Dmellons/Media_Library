@@ -12,7 +12,7 @@ export default async function Scan() {
   return (
     <div className="flex max-w-xl flex-col gap-5">
       <div className="flex items-end justify-between gap-4">
-        <PageTitle sub="Discs, video games, board games, books and comics.">Scan</PageTitle>
+        <PageTitle sub="Discs, video games, board games, books, comics and Lego.">Scan</PageTitle>
         <Link href="/shelf" className="inline-flex min-h-11 items-center text-muted underline">
           Done
         </Link>

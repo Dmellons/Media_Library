@@ -277,6 +277,15 @@ Done:
   Needs migration `0014_title_meanings`: run `npm run db:migrate` before restarting on this code. Tested with
   a small real model (all-MiniLM-L6-v2) and a stand-in chat model, not yet with EmbeddingGemma or the real AI server.
 
+- Lego (`/lego`, `/lego/add`, `lib/lego.ts`, `lib/lego-sets.ts`): a set is one of the household's things
+  (`things.lego_set_num`), not a title, so photos, lending, Undo and the insurance list work as they do for a guitar.
+  Rebrickable's free list of every set, no key, is kept in `lego_sets`; it is read at the first lookup, then weekly by the
+  daily job, or sooner (once a day at most) for a number it lacks. Say the data is Rebrickable's wherever it shows. A photo's
+  number counts only if the name or piece count agrees. The scan screen knows Lego by barcode and cover, so `COVER_PROMPT`
+  has a "lego" type. `npm run cover:check -- --lego box.jpg` tries a real box. Needs migration `0015_lego_sets`: run
+  `npm run db:migrate` before restarting on this code. Tested with the real list and pictures on
+  26 December, but boxes only against the stand-in model, and not on a real phone.
+
 Open items:
 - The subscription "Provider 531" is Paramount+, which TMDB no longer lists
   under that id; David picks the right one in Settings.

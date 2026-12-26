@@ -115,6 +115,11 @@ Decisions made while building, easy to change:
    `EMBED_SERVER_URL` points to it (`deploy/README.md`). The database needs no
    extension. Still to do: "more like this" on a title page.
 
+10. **Lego: built** (`/lego`, `lib/lego-sets.ts`). A set is found by its number, its
+   name, a photo of its box or its barcode, in Rebrickable's list of every set, which
+   the app keeps a copy of. Sets are things (`things`), not titles, so they stay out
+   of Tonight, the Library and Ask. Still to do: whether a set is built, and minifigures.
+
 ## Waiting on David
 
 The review of 24 December 2026 set out six stages of further work; David asked for all of them.

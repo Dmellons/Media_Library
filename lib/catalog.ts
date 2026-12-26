@@ -17,6 +17,7 @@ import { isComplete, type SeasonSummary } from "./about";
 import { gameDetails, type GameDetails } from "./igdb";
 import { isReading, type Kind, type Source } from "./labels";
 import { isFinishedAt, isOver, showProgress, type ShowFacts } from "./progress";
+import { refreshLegoSets } from "./lego-sets";
 import { issueDetails, metronConfigured } from "./metron";
 import { rottenTomatoes } from "./omdb";
 import { bookDetails } from "./openlibrary";
@@ -482,6 +483,8 @@ export type RefreshReport = {
     gamePass: { checked: number; added: number; removed: number } | "unavailable";
     providersListed: number | "unavailable";
     boardGamesRefreshed: number | "unavailable";
+    /** How many Lego sets the list had, when this run read it again. */
+    legoSets: number | "recent" | "unavailable";
     plex: Awaited<ReturnType<typeof runPlexSync>>;
 };
 
@@ -522,7 +525,7 @@ async function refreshBoardGames(limit: number): Promise<number> {
  */
 export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
     const regions = await householdRegions();
-    const report: RefreshReport = { at: new Date().toISOString(), seconds: 0, titlesRefreshed: 0, gamesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", boardGamesRefreshed: "unavailable", plex: await runPlexSync() };
+    const report: RefreshReport = { at: new Date().toISOString(), seconds: 0, titlesRefreshed: 0, gamesRefreshed: 0, titlesFailed: 0, gamePass: "unavailable", providersListed: "unavailable", boardGamesRefreshed: "unavailable", legoSets: "unavailable", plex: await runPlexSync() };
 
     try {
         let listed = 0;
@@ -608,6 +611,12 @@ export async function runDailyRefresh(limit = 400): Promise<RefreshReport> {
         } catch (error) {
             console.error("Could not refresh board games:", error);
         }
+    }
+
+    try {
+        report.legoSets = (await refreshLegoSets()) ?? "recent";
+    } catch (error) {
+        console.error("Could not read the list of Lego sets:", error);
     }
 
     // Sessions that have run out are no use to anyone.

@@ -4,7 +4,8 @@
 // To add a kind of title (a book, say): add it to KindHint and Format in
 // lib/barcode.ts, give it a line in TYPES here, a line in FORMATS if its format
 // is not the only one it comes in, and teach candidatesFor in
-// lib/barcode-lookup.ts to search for it. The prompt is built from TYPES.
+// lib/barcode-lookup.ts to search for it. The prompt is built from TYPES. Lego sets
+// are not titles: lib/lego.ts reads those from the same answer.
 import { isPublisher, readConsole, type Format, type KindHint } from "./barcode";
 import { platformFor, type Kind } from "./labels";
 
@@ -42,16 +43,16 @@ const FORMATS: [RegExp, Format, KindHint][] = [
 export const COVER_PROMPT = `You identify the product on a photo of its cover, for someone cataloguing their shelf. The photo may be tilted, blurred or have glare.
 
 Answer with JSON only, in this form:
-{"title": "", "type": ${TYPES.map((t) => `"${t.word}"`).join(" | ")}, "format": "", "platform": "", "year": null, "edition": "", "author": "", "number": ""}
+{"title": "", "type": ${TYPES.map((t) => `"${t.word}"`).join(" | ")} | "lego", "format": "", "platform": "", "year": null, "edition": "", "author": "", "number": ""}
 
-type: ${TYPES.map((t) => `"${t.word}" is ${t.about}`).join("; ")}.
-title: the official title, as a catalogue lists it. Include a subtitle or number that is part of it. For a single issue of a comic, give only the name of the series. For a volume of manga or a collection, include the volume, as in "One Piece, Vol. 3". Leave out taglines, names of people, publishers, formats, editions and season numbers. If the lettering is unclear but you are sure what it is from the artwork, give that title.
+type: ${TYPES.map((t) => `"${t.word}" is ${t.about}`).join("; ")}; "lego" is a LEGO building set, but not a film, video game or book about LEGO.
+title: the official title, as a catalogue lists it. Include a subtitle or number that is part of it. For a single issue of a comic, give only the name of the series. For a volume of manga or a collection, include the volume, as in "One Piece, Vol. 3". For a LEGO set, give its name without the word LEGO or the theme. Leave out taglines, names of people, publishers, formats, editions and season numbers. If the lettering is unclear but you are sure what it is from the artwork, give that title.
 format: "4K", "Blu-ray" or "DVD", only if that logo or word is printed on the cover in the photo. For a book, "Hardcover" or "Paperback" if you can see which it is. For a comic, "Single issue" or "Graphic novel". Otherwise "".
 platform: the console a video game is for, such as "PlayStation 5", "PlayStation 4", "Xbox Series X", "Nintendo Switch", only if its name or logo is printed on the cover in the photo, otherwise "". Knowing which consoles a game came out on is not a reason to fill this in.
 year: the year it first came out, only if it is printed or you are sure, otherwise null.
 edition: words such as "Steelbook", "Collector's Edition" or "Season 2" if they are printed, otherwise "". A publisher is not an edition.
 author: who wrote a book, otherwise "".
-number: the issue number printed on a single issue of a comic, digits only, otherwise "".
+number: the issue number printed on a single issue of a comic, or the set number of 4 to 7 digits printed on a LEGO box (not the age or the number of pieces), digits only, otherwise "".
 Many covers show no format, platform or edition. Leaving them "" is right then: a wrong one is worse than none.
 If you cannot tell what the title is, answer {"title": ""}. Never guess.`;
 

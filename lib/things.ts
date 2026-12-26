@@ -4,25 +4,26 @@ import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { db, schema } from "@/db";
 import type { CurrentUser } from "./auth";
 import { copyLabel } from "./labels";
+import type { LegoSet } from "./lego";
 
 type Viewer = Pick<CurrentUser, "id" | "householdId">;
 
 // The table is named by hand: in a query on one table Drizzle leaves it out, and "id" would be the photo's.
 const photoIds = sql<string[]>`coalesce((select array_agg(p.id::text order by p.created_at) from photos p where p.thing_id = things.id), '{}')`;
 
-export type Thing = typeof schema.things.$inferSelect & { photoIds: string[] };
+export type Thing = typeof schema.things.$inferSelect & { photoIds: string[]; /** What the list of sets says, for a Lego set. */ lego: LegoSet | null };
 
 export async function allThings(viewer: Viewer): Promise<Thing[]> {
     const t = schema.things;
-    const rows = await db.select({ thing: t, photoIds }).from(t).where(eq(t.householdId, viewer.householdId)).orderBy(asc(sql`lower(${t.category})`), asc(sql`lower(${t.name})`));
-    return rows.map((r) => ({ ...r.thing, photoIds: r.photoIds }));
+    const rows = await db.select({ thing: t, photoIds, lego: schema.legoSets }).from(t).leftJoin(schema.legoSets, eq(schema.legoSets.setNum, t.legoSetNum)).where(eq(t.householdId, viewer.householdId)).orderBy(asc(sql`lower(${t.category})`), asc(sql`lower(${t.name})`));
+    return rows.map((r) => ({ ...r.thing, photoIds: r.photoIds, lego: r.lego }));
 }
 
 export async function getThing(viewer: Viewer, id: string): Promise<Thing | null> {
     if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
     const t = schema.things;
-    const [row] = await db.select({ thing: t, photoIds }).from(t).where(and(eq(t.id, id), eq(t.householdId, viewer.householdId))).limit(1);
-    return row ? { ...row.thing, photoIds: row.photoIds } : null;
+    const [row] = await db.select({ thing: t, photoIds, lego: schema.legoSets }).from(t).leftJoin(schema.legoSets, eq(schema.legoSets.setNum, t.legoSetNum)).where(and(eq(t.id, id), eq(t.householdId, viewer.householdId))).limit(1);
+    return row ? { ...row.thing, photoIds: row.photoIds, lego: row.lego } : null;
 }
 
 export type Lent = { href: string; name: string; what: string; to: string; at: string | null };

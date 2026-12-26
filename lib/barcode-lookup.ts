@@ -12,6 +12,8 @@ import { bggConfigured, searchBoardGames } from "./bgg";
 import { boardGameQueries, boxSeries, isIsbn, kindOfFormat, readConsole, readProduct, splitBarcode, type Format, type KindHint } from "./barcode";
 import { plainWords } from "./find";
 import { searchGames } from "./igdb";
+import { isLegoProduct, type LegoFound } from "./lego";
+import { findLegoProduct } from "./lego-sets";
 import { copyLabel, platformFor, type Kind, type Source } from "./labels";
 import { issuesByBarcode, metronConfigured, searchIssues } from "./metron";
 import type { Issue } from "./metron-parse";
@@ -66,6 +68,8 @@ export type ScanResult = {
      * Metron is not set up.
      */
     comic: "needs_digits" | "needs_metron" | null;
+    /** Set when it is a Lego set, which is one of the household's things and not a title. */
+    lego: LegoFound | null;
     /** What the copies with this code that the household already has are called. */
     alreadyOwned: string[];
 };
@@ -285,7 +289,8 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
             format = "comic_issue";
         }
     }
-    const search = confirmed.length ? { candidates: [], failed: false } : match ? { candidates: await withTitles(match.found), failed: false } : await candidatesFor(read.query, kind);
+    const lego = !confirmed.length && !match && rawTitle && isLegoProduct(rawTitle, category, { kind, format }) ? await findLegoProduct(user, rawTitle) : null;
+    const search = confirmed.length || lego ? { candidates: [], failed: false } : match ? { candidates: await withTitles(match.found), failed: false } : await candidatesFor(read.query, kind);
 
     return {
         from: "barcode",
@@ -302,6 +307,7 @@ export async function lookupBarcode(user: Pick<CurrentUser, "householdId">, code
         clear: search.candidates.length === 1 || onlyNamed(search.candidates, read.query),
         searchFailed: search.failed || direct === "failed",
         comic: kind !== "comic" || confirmed.length || isIsbn(code) ? null : !metronConfigured() ? "needs_metron" : bare ? "needs_digits" : null,
+        lego,
         alreadyOwned: owned.map(copyLabel),
     };
 }

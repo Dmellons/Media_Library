@@ -215,6 +215,9 @@ export async function libraryRows(
     return rows.map((r) => ({ ...r, where: where.get(r.id) ?? EMPTY }));
 }
 
+/** The database's side of plainWords(): no accents or apostrophes, other punctuation as single spaces. */
+export const folded = (text: SQL) => sql`regexp_replace(lower(regexp_replace(normalize(${text}, NFD), ${"[\u0300-\u036f'’]"}, '', 'g')), '[^[:alnum:]]+', ' ', 'g')`;
+
 /**
  * Titles matching what someone is typing: everything in their own library,
  * whatever its status, and everything their household owns or has on Plex.
@@ -222,8 +225,7 @@ export async function libraryRows(
 export async function findTitles(viewer: Viewer, query: string, limit = 12, kinds?: Kind[]): Promise<FoundTitle[]> {
     const words = findWords(query);
     if (words.length === 0) return [];
-    // The database's side of findWords(): no accents or apostrophes, other punctuation as single spaces.
-    const plain = sql`regexp_replace(lower(regexp_replace(normalize(${NAME_AND_AUTHORS}, NFD), ${"[\u0300-\u036f'’]"}, '', 'g')), '[^[:alnum:]]+', ' ', 'g')`;
+    const plain = folded(NAME_AND_AUTHORS);
     const mineToSee = or(
         sql`${schema.entries.id} is not null`,
         exists(db.select({ one: sql`1` }).from(schema.copies).where(and(eq(schema.copies.titleId, schema.titles.id), eq(schema.copies.householdId, viewer.householdId)))),

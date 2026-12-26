@@ -8,6 +8,7 @@ import { db, schema } from "@/db";
 import { aiConfigured, askModel } from "@/lib/ai";
 import { requireUser } from "@/lib/auth";
 import { today } from "@/lib/labels";
+import { isLego } from "@/lib/lego";
 import { readMoney, readOwned } from "@/lib/owned";
 import { readPhoto } from "@/lib/photo";
 import { getCopy } from "@/lib/queries";
@@ -75,7 +76,7 @@ export async function removeThing(form: FormData) {
     const thing = await getThing(user, text(form, "thingId", 40));
     if (thing) await removeWithUndo(user, "thing", thing.id, thing.name);
     revalidatePath("/", "layout");
-    redirect("/things");
+    redirect(thing && isLego(thing) ? "/lego" : "/things");
 }
 
 const MOST_PHOTOS = 12;

@@ -9,7 +9,8 @@ export function parentOf(pathname: string): string | null {
     if (pathname.startsWith("/title/")) return "/library";
     if (pathname === "/shelf/import/board-games") return "/shelf/import";
     if (pathname.startsWith("/shelf/")) return "/shelf";
-    if (pathname === "/things") return "/shelf";
+    if (pathname === "/things" || pathname === "/lego") return "/shelf";
+    if (pathname.startsWith("/lego/")) return "/lego";
     if (pathname.startsWith("/things/")) return "/things";
     if (pathname.startsWith("/friends/")) return "/friends";
     if (pathname.startsWith("/settings/")) return "/settings";

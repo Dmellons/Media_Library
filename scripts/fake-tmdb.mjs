@@ -13,10 +13,12 @@
 // one starting with "bad" is refused). For board games, set
 // BGG_BASE_URL=http://localhost:4010/bgg and any BGG_API_TOKEN. For books and
 // comics, OPENLIBRARY_BASE_URL=http://localhost:4010/openlibrary,
-// METRON_BASE_URL=http://localhost:4010/metron and any METRON_API_TOKEN.
+// METRON_BASE_URL=http://localhost:4010/metron and any METRON_API_TOKEN. For Lego,
+// REBRICKABLE_BASE_URL=http://localhost:4010/rebrickable (a few real set numbers).
 //
 //   node scripts/fake-tmdb.mjs
 import { createServer } from "node:http";
+import { gzipSync } from "node:zlib";
 
 const provider = (id, name) => ({ provider_id: id, provider_name: name, logo_path: null, display_priorities: { US: id } });
 const PROVIDERS = [provider(8, "Netflix"), provider(1899, "Max"), provider(15, "Hulu"), provider(337, "Disney Plus"), provider(2, "Apple TV"), provider(9, "Amazon Prime Video"), provider(538, "Plex")];
@@ -55,6 +57,7 @@ const COVERS = [
     "blind",
     { title: "The Glass Orchard", type: "book", format: "Paperback", year: 1998, edition: "", author: "Nora Example", number: "" },
     { title: "Starfall", type: "comic", format: "Single issue", year: 2012, edition: "", author: "", number: "3" },
+    { title: "Bugatti Chiron", type: "lego", format: "", platform: "", year: null, edition: "", author: "", number: "42083" },
 ];
 /** What it "reads" on any photo of a shelf. */
 const SPINES = [
@@ -150,7 +153,25 @@ const PRODUCTS = {
     "0711719541028": { title: "Hades - PlayStation 5", category: "Video Games" },
     "0630509627475": { title: "Wingspan Board Game", category: "Toys & Games > Games > Board Games" },
     "0681706711003": { title: "Z-Man Games Pandemic - A Cooperative Strategy Board Game for Ages 8+", category: "Toys & Games > Games > Board Games" },
+    "0673419357500": { title: "LEGO Icons Galaxy Explorer 10497 Building Kit for Adults (1,254 Pieces)", category: "Toys & Games > Toys > Building Toys" },
 };
+
+/** Rebrickable's files. The pictures' addresses are made up, so none show unless a test answers for them. */
+const picture = (num) => `https://cdn.rebrickable.com/media/sets/${num}.jpg`;
+const LEGO_FILES = {
+    themes: "id,name,parent_id\n158,Star Wars,\n171,Ultimate Collector Series,158\n721,Icons,\n1,Technic,\n501,Gear,\n",
+    sets: `set_num,name,year,theme_id,num_parts,img_url\n${[
+        ["10179-1", '"Millennium Falcon, UCS"', 2007, 171, 5197], ["75192-1", "Millennium Falcon", 2017, 171, 7541], ["75257-1", "Millennium Falcon", 2019, 158, 1353], ["75313-1", "AT-AT", 2021, 171, 6785],
+        ["10497-1", "Galaxy Explorer", 2022, 721, 1254], ["497-1", "Galaxy Explorer", 1979, 721, 338], ["42083-1", "Bugatti Chiron", 2018, 1, 3599], ["42143-1", "Ferrari Daytona SP3", 2022, 1, 3778], ["853951-1", "Galaxy Explorer Key Chain", 2019, 501, 0],
+    ].map(([num, ...rest]) => [num, ...rest, picture(num)].join(",")).join("\n")}\n`,
+};
+/** What it "reads" on photos of Lego boxes, each in turn: a clear box, a number with a digit wrong, and nothing. */
+const LEGO_BOXES = [
+    { number: "75192", title: "Millennium Falcon", theme: "Star Wars", pieces: 7541 },
+    { number: "42083", title: "Galaxy Explorer", theme: "Icons", pieces: null },
+    { number: "", title: "", theme: "", pieces: null },
+];
+let legoBox = 0;
 
 // BoardGameGeek. Search for "busy" to have it answer "ask again" once, or "down" to have it fail.
 const BOARD_GAMES = [
@@ -199,6 +220,8 @@ createServer(async (req, res) => {
         for await (const chunk of req) query += chunk;
         return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(igdb(url.pathname.slice(6), query)));
     }
+    const legoFile = LEGO_FILES[url.pathname.match(/^\/rebrickable\/(\w+)\.csv\.gz$/)?.[1]];
+    if (legoFile) return res.writeHead(200, { "content-type": "application/gzip" }).end(gzipSync(legoFile));
     const json = (body, status = 200, headers = {}) => res.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(body));
     if (url.pathname.startsWith("/steam/ISteamUser/ResolveVanityURL")) {
         const steamid = { "stand-in": "76561190000000001", private: "76561190000000002" }[url.searchParams.get("vanityurl")];
@@ -295,6 +318,10 @@ createServer(async (req, res) => {
                 await new Promise((done) => setTimeout(done, 800));
                 const content = kind === "shelf" ? { items: SPINES } : { category: "Guitar", make: "Example", model: "Standard", serial: "EX 0012345", year: null };
                 return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(content) } }] }));
+            }
+            if (kind === "lego") {
+                await new Promise((done) => setTimeout(done, 800));
+                return res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(LEGO_BOXES[legoBox++ % LEGO_BOXES.length]) } }] }));
             }
             const answer = COVERS[process.env.COVER ?? cover++ % COVERS.length];
             console.log(`--- cover: ${jpeg.length} bytes, answered ${JSON.stringify(answer)}`);

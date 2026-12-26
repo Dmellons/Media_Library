@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BUTTON_PRIMARY, BUTTON_QUIET, Empty, PageTitle, SectionTitle } from "@/components/ui";
 import { requireUser } from "@/lib/auth";
 import { photoUrl } from "@/lib/labels";
+import { isLego } from "@/lib/lego";
 import { moneyLabel } from "@/lib/owned";
 import { allThings, type Thing } from "@/lib/things";
 
@@ -10,7 +11,10 @@ export const metadata: Metadata = { title: "Things" };
 
 export default async function Things() {
   const user = await requireUser();
-  const things = await allThings(user);
+  const all = await allThings(user);
+  // Lego has a page of its own. The list for insurance has everything.
+  const things = all.filter((t) => !isLego(t));
+  const lego = all.length - things.length;
   const groups = new Map<string, Thing[]>();
   for (const t of things) {
     const key = [...groups.keys()].find((k) => k.toLowerCase() === t.category.toLowerCase()) ?? t.category;
@@ -24,12 +28,17 @@ export default async function Things() {
         <Link href="/things/new" className={BUTTON_PRIMARY}>
           Add a thing
         </Link>
-        {things.length > 0 && (
+        {all.length > 0 && (
           <Link href="/things/print" className={BUTTON_QUIET}>
             List for insurance
           </Link>
         )}
       </div>
+      {lego > 0 && (
+        <Link href="/lego" className="inline-flex min-h-11 items-center self-start font-semibold underline decoration-line-strong underline-offset-4">
+          Lego · {lego} {lego === 1 ? "set" : "sets"}
+        </Link>
+      )}
       {things.length === 0 && <Empty>Nothing here yet. Add a guitar with a photo of its headstock or serial number.</Empty>}
       {things.length > 0 && (
         <p className="text-muted">

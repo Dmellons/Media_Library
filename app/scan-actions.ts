@@ -11,6 +11,8 @@ import { candidatesFor, filmsInBox, lookupBarcode, withOwned, type Candidate, ty
 import { ensureTitle, parseTitleKey } from "@/lib/catalog";
 import { parseCover } from "@/lib/cover";
 import { lookupCover, matchReading } from "@/lib/cover-lookup";
+import type { LegoFound } from "@/lib/lego";
+import { lookupLegoBox } from "@/lib/lego-sets";
 import { PHYSICAL_FORMATS, platformFor } from "@/lib/labels";
 import { readPhoto } from "@/lib/photo";
 import { copyName, getTitle } from "@/lib/queries";
@@ -65,6 +67,9 @@ async function withPhoto<T>(form: FormData, read: (user: CurrentUser, jpeg: Buff
 
 /** Reads a photo of a cover, sent as a JPEG under "photo". */
 export const coverLookup = async (form: FormData): Promise<ScanResult | { error: string }> => withPhoto(form, lookupCover);
+
+/** Reads which Lego set is on a photo of its box. */
+export const legoBoxLookup = async (form: FormData): Promise<LegoFound | { error: string }> => withPhoto(form, lookupLegoBox);
 
 /** Reads every spine it can on a photo of a shelf. Nothing is looked up yet. */
 export const shelfLookup = async (form: FormData): Promise<ShelfReading[] | { error: string }> => withPhoto(form, (_user, jpeg) => readShelfPhoto(jpeg));

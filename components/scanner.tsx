@@ -4,6 +4,7 @@
 // go straight on to the next one, so a whole shelf goes in at one sitting.
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type { IScannerControls } from "@zxing/browser";
+import { addLego, unaddLego } from "@/app/lego-actions";
 import { boxLookup, coverLookup, saveScan, scanLookup, scanSearch, unscan, type SaveScan } from "@/app/scan-actions";
 import { isBoxName, isIsbn, kindOfFormat, normalizeBarcode, sameBox, type Format, type KindHint } from "@/lib/barcode";
 import { readExtraDigits } from "@/lib/barcode-extra";
@@ -11,6 +12,7 @@ import type { Candidate, Candidates, ScanResult } from "@/lib/barcode-lookup";
 import { FORMAT_LABELS, KIND_LABELS, PLATFORMS_BY_FORMAT, copyLabel, platformFor } from "@/lib/labels";
 import { fileToPhoto, toPhoto } from "@/lib/shrink-photo";
 import { PoweredByBgg } from "./bgg";
+import { LegoMatch } from "./lego-add";
 import { Poster } from "./poster";
 import { BUTTON_PRIMARY, BUTTON_QUIET, CARD, FIELD, option } from "./ui";
 
@@ -179,7 +181,7 @@ export function Scanner({ covers }: { covers: boolean }) {
   const [label, setLabel] = useState("");
   const [search, setSearch] = useState("");
   const [searched, setSearched] = useState<Candidates | null>(null);
-  const [added, setAdded] = useState<{ name: string; format: string; copyId: string }[]>([]);
+  const [added, setAdded] = useState<{ name: string; format: string; /** Of the copy, or of the thing for a Lego set. */ id: string; lego?: boolean }[]>([]);
   /** What is ticked in a box of several films or games. Null for a single one. */
   const [box, setBox] = useState<Candidate[] | null>(null);
   /** Adds what is certain without asking, and puts the rest aside for the end. */
@@ -207,10 +209,19 @@ export function Scanner({ covers }: { covers: boolean }) {
     setBox(r.confirmed.length > 1 ? r.confirmed : null);
     if (r.confirmed.length > 1) setLabel(r.rawTitle || r.query);
   }, []);
+  const noteLego = (set: { id: string; name: string }) => setAdded((list) => [{ ...set, format: "Lego", lego: true }, ...list]);
   const noteAdded = (r: { name: string; copyId: string }, copy: { format: string; platform: string | null }) =>
-    setAdded((list) => [{ name: r.name, copyId: r.copyId, format: copyLabel(copy) }, ...list]);
+    setAdded((list) => [{ name: r.name, id: r.copyId, format: copyLabel(copy) }, ...list]);
   /** Quick scanning: a box whose title and format are certain goes straight in. False means it needs a person. */
   const addAtOnce = useCallback(async (r: ScanResult) => {
+    if (r.lego) {
+      const [set] = r.lego.sets;
+      if (!r.lego.clear || set.owned > 0) return false;
+      const saved = await addLego({ setNum: set.setNum, code: r.code }).catch(() => null);
+      if (!saved || "error" in saved) return false;
+      noteLego(saved);
+      return true;
+    }
     const pick = plainly(r);
     if (!pick || !r.format || r.alreadyOwned.length > 0) return false;
     const platform = platformFor(r.format, r.platform);
@@ -485,7 +496,38 @@ export function Scanner({ covers }: { covers: boolean }) {
         </p>
       )}
 
-      {result && (
+      {result?.lego && (
+        <section aria-label="Confirm the set" className={`${CARD} flex flex-col gap-3 border border-accent p-4`}>
+          <div className="flex items-center gap-3">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a photo held by the browser */}
+            {photo && <img src={photo.url} alt="Your photo" className="h-20 rounded-md" />}
+            <p className="text-sm text-muted">
+              This looks like a Lego set: “{result.rawTitle}”
+              {photo && <span className="block">Your photo is saved with it.</span>}
+            </p>
+          </div>
+          <LegoMatch
+            found={result.lego}
+            photo={photo?.blob}
+            code={result.code}
+            onAdded={(set) => {
+              setError(null);
+              noteLego(set);
+              reset();
+            }}
+          />
+          <div className="flex flex-wrap gap-x-6">
+            <button type="button" onClick={() => setResult({ ...result, lego: null })} className="min-h-11 text-sm text-muted underline">
+              It is not a Lego set
+            </button>
+            <button type="button" onClick={reset} className="min-h-11 text-sm text-muted underline">
+              Skip it
+            </button>
+          </div>
+        </section>
+      )}
+
+      {result && !result.lego && (
         <section aria-label="Confirm the scan" className={`${CARD} flex flex-col gap-4 border border-accent p-4`}>
           {result.from === "cover" && (
             <div className="flex items-center gap-3">
@@ -709,7 +751,7 @@ export function Scanner({ covers }: { covers: boolean }) {
           <h2 className="text-lg font-bold">Added this session · {added.length}</h2>
           <ul className="divide-y divide-line border-b border-line">
             {added.map((a) => (
-              <li key={a.copyId} className="flex items-center justify-between gap-4 py-1">
+              <li key={a.id} className="flex items-center justify-between gap-4 py-1">
                 <span className="min-w-0 flex-1 truncate">{a.name}</span>
                 <span className="shrink-0 text-sm text-muted">{a.format}</span>
                 <button
@@ -717,7 +759,7 @@ export function Scanner({ covers }: { covers: boolean }) {
                   aria-label={`Take ${a.name} back off the shelf`}
                   onClick={() => {
                     setAdded((list) => list.filter((b) => b !== a));
-                    start(() => unscan(a.copyId));
+                    start(() => (a.lego ? unaddLego(a.id) : unscan(a.id)));
                   }}
                   className="min-h-11 shrink-0 px-2 text-sm text-muted underline"
                 >

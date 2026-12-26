@@ -232,6 +232,9 @@ export default async function Shelf({ searchParams }: PageProps<"/shelf">) {
       )}
 
       <p className="mt-2 flex flex-wrap gap-x-6 text-[15px] font-semibold">
+        <Link href="/lego" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
+          Lego
+        </Link>
         <Link href="/things" className="inline-flex min-h-11 items-center underline decoration-line-strong underline-offset-4">
           Guitars and other things
         </Link>

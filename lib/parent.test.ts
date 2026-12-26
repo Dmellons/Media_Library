@@ -14,6 +14,8 @@ test("every other screen leads to the one above it", () => {
     assert.equal(parentOf("/friends/abc"), "/friends");
     assert.equal(parentOf("/things/abc"), "/things");
     assert.equal(parentOf("/things"), "/shelf");
+    assert.equal(parentOf("/lego/add"), "/lego");
+    assert.equal(parentOf("/lego"), "/shelf");
     assert.equal(parentOf("/friends"), "/");
     assert.equal(parentOf("/settings"), "/");
 });

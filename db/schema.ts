@@ -478,7 +478,21 @@ export const titleMeanings = pgTable("title_meanings", {
     vector: bytea("vector").notNull(),
 });
 
-/** Something the household owns that is not a title to watch, play or read: a guitar, an amplifier, a camera. */
+/** Every Lego set there is, from Rebrickable's list (lib/lego-sets.ts). */
+export const legoSets = pgTable("lego_sets", {
+    /** With its variant, as Rebrickable writes it: "75192-1". */
+    setNum: text("set_num").primaryKey(),
+    name: text("name").notNull(),
+    year: integer("year"),
+    /** From the widest down: "Star Wars › Ultimate Collector Series". */
+    theme: text("theme"),
+    pieces: integer("pieces").notNull().default(0),
+    imageUrl: text("image_url"),
+    /** When the list was last read with this set in it. */
+    readAt: timestamp("read_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Something the household owns that is not a title to watch, play or read: a guitar, an amplifier, a Lego set. */
 export const things = pgTable(
     "things",
     {
@@ -495,6 +509,8 @@ export const things = pgTable(
         purchaseDate: date("purchase_date"),
         purchasePrice: numeric("purchase_price", { precision: 10, scale: 2 }),
         purchaseLocation: text("purchase_location"),
+        /** Which Lego set it is, when it is one from the list. */
+        legoSetNum: text("lego_set_num").references(() => legoSets.setNum),
         /** What it would cost to replace. */
         value: numeric("value", { precision: 10, scale: 2 }),
         lentTo: text("lent_to"),
